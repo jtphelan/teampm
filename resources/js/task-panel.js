@@ -1,15 +1,233 @@
 /*
- * Task flyout history (stream C fills this in).
+ * Task flyout history. The tasks.panel component (resources/views/components/tasks/⚡panel.blade.php) puts
+ * x-data="taskPanel({ projectPath })" on its root and leaves the `task-panel` dialog to this script.
  *
- * Its future job, per the architecture rules in CLAUDE.md:
- * - Delegated click handler for `[data-task-link]`: skip modifier-key and middle clicks, `pushState` the task URL,
- *   open the `task-panel` flux:modal and call `$wire.open(id)` on the tasks.panel component.
- * - On close: go back in history when the panel pushed the entry, otherwise `replaceState` to the project URL plus
- *   the current query string.
- * - On `popstate`: re-read the path and open, switch or close the panel to match.
- * - On `livewire:navigating`: close the dialog so it never survives a wire:navigate page change.
+ * - Task links are plain links: <a href="/projects/{project}/tasks/{task}" data-task-link="{task}">. A delegated
+ *   click handler opens links to this project's tasks in the flyout: it skips modifier-key and middle clicks, pushes
+ *   the task URL onto the history, opens the dialog and calls $wire.open(id).
+ * - Closing goes back past the entries the panel pushed, or, when the task URL was opened directly, replaces it with
+ *   the project URL plus the current query string. Then $wire.close().
+ * - Back/forward (popstate) re-reads the path: a task URL of this project opens that task, any other URL of this
+ *   project closes the flyout.
+ * - livewire:navigating closes the dialog synchronously, so a wire:navigate page change never caches it open.
+ * - When the page loads (or is restored from Livewire's back-button cache) on a task URL, the dialog opens.
  *
- * Until then a task link is a plain link, and a task URL renders the project page with the flyout already open.
+ * Entries the panel pushes carry { taskPanel: { taskId, depth } } and deliberately no `alpine` key, so Livewire's
+ * navigate popstate handler leaves them alone. `depth` counts the panel entries stacked above the page's own entry.
+ *
+ * $followLink(href, taskId) lets elements that can't be anchors (flux:command items) behave like these links.
  */
 
-export {}
+let openTaskLinkEvent = 'task-panel:open-link'
+
+document.addEventListener('alpine:init', () => {
+    let Alpine = window.Alpine
+
+    Alpine.magic('followLink', (el) => (href, taskId = null) => {
+        try {
+            el.closest('[popover]')?.hidePopover()
+        } catch {
+            // The popover was already closed.
+        }
+
+        if (taskId !== null) {
+            let event = new CustomEvent(openTaskLinkEvent, { cancelable: true, detail: { href, taskId } })
+
+            if (!document.dispatchEvent(event)) return
+        }
+
+        window.Livewire.navigate(href)
+    })
+
+    Alpine.data('taskPanel', ({ projectPath }) => ({
+        projectPath,
+        root: null,
+        offs: [],
+        leaving: false,
+        closingFromHistory: false,
+        returningToPage: false,
+        pendingCloses: 0,
+
+        init() {
+            this.root = this.$el
+
+            this.listen(document, 'click', (event) => this.handleClick(event))
+            this.listen(document, openTaskLinkEvent, (event) => this.handleOpenLinkRequest(event))
+            this.listen(window, 'popstate', () => this.handlePopState())
+            this.listen(document, 'livewire:navigating', () => this.handleNavigating())
+            this.listen(window, 'task-deleted', (event) => this.handleTaskDeleted(event))
+
+            let dialog = this.dialog()
+
+            if (dialog) this.listen(dialog, 'close', () => this.handleDialogClose())
+
+            let taskId = this.taskIdFromPath(window.location.pathname)
+
+            if (taskId !== null) this.$nextTick(() => this.load(taskId))
+        },
+
+        destroy() {
+            this.offs.forEach((off) => off())
+            this.offs = []
+        },
+
+        listen(target, name, handler) {
+            target.addEventListener(name, handler)
+
+            this.offs.push(() => target.removeEventListener(name, handler))
+        },
+
+        handleClick(event) {
+            if (event.defaultPrevented || event.button !== 0) return
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+
+            let link = event.target instanceof Element ? event.target.closest('a[data-task-link]') : null
+
+            if (!link || link.hasAttribute('download')) return
+            if (link.target && link.target !== '_self') return
+
+            let taskId = this.taskIdFromHref(link.href)
+
+            if (taskId === null) return
+
+            event.preventDefault()
+
+            this.openTask(taskId, link.href)
+        },
+
+        handleOpenLinkRequest(event) {
+            let taskId = this.taskIdFromHref(event.detail.href)
+
+            if (taskId === null) return
+
+            event.preventDefault()
+
+            this.openTask(taskId, event.detail.href)
+        },
+
+        handlePopState() {
+            if (this.leaving) return
+
+            let taskId = this.taskIdFromPath(window.location.pathname)
+
+            if (this.returningToPage) {
+                this.returningToPage = false
+
+                // The page's own entry was a task URL that was opened directly: it now shows the project.
+                if (taskId !== null) this.replaceWithProjectUrl()
+
+                return
+            }
+
+            if (taskId !== null) return this.load(taskId)
+
+            if (!this.isProjectPath(window.location.pathname)) return
+
+            if (this.isOpen()) {
+                this.closingFromHistory = true
+                this.hide()
+            }
+        },
+
+        handleNavigating() {
+            this.leaving = true
+            this.hide()
+        },
+
+        handleTaskDeleted(event) {
+            if (event.detail?.taskId === this.$wire.taskId) this.hide()
+        },
+
+        handleDialogClose() {
+            if (this.leaving) return
+
+            this.pendingCloses++
+            Promise.resolve(this.$wire.close()).finally(() => this.pendingCloses--)
+
+            if (this.closingFromHistory) {
+                this.closingFromHistory = false
+
+                return
+            }
+
+            this.leaveTaskUrl()
+        },
+
+        openTask(taskId, href) {
+            let url = new URL(href, window.location.href)
+
+            if (url.pathname !== window.location.pathname) {
+                let depth = (window.history.state?.taskPanel?.depth ?? 0) + 1
+
+                window.history.pushState({ taskPanel: { taskId, depth } }, '', url.pathname + url.search + url.hash)
+            }
+
+            this.load(taskId)
+        },
+
+        load(taskId) {
+            let isShowingTask = this.$wire.taskId === taskId && this.pendingCloses === 0
+
+            this.show()
+
+            if (!isShowingTask) this.$wire.open(taskId)
+        },
+
+        leaveTaskUrl() {
+            if (this.taskIdFromPath(window.location.pathname) === null) return
+
+            let depth = window.history.state?.taskPanel?.depth ?? 0
+
+            if (depth > 0 && depth < window.history.length) {
+                this.returningToPage = true
+                window.history.go(-depth)
+
+                return
+            }
+
+            this.replaceWithProjectUrl()
+        },
+
+        replaceWithProjectUrl() {
+            let { taskPanel, ...state } = window.history.state ?? {}
+
+            window.history.replaceState(Object.keys(state).length ? state : null, '', this.projectPath + window.location.search)
+        },
+
+        dialog() {
+            return this.root?.querySelector('dialog[data-modal="task-panel"]') ?? null
+        },
+
+        isOpen() {
+            return !!this.dialog()?.open
+        },
+
+        show() {
+            let dialog = this.dialog()
+
+            if (dialog && !dialog.open) dialog.showModal()
+        },
+
+        hide() {
+            let dialog = this.dialog()
+
+            if (dialog?.open) dialog.close()
+        },
+
+        isProjectPath(pathname) {
+            return pathname === this.projectPath || pathname.startsWith(this.projectPath + '/')
+        },
+
+        taskIdFromHref(href) {
+            let url = new URL(href, window.location.href)
+
+            return url.origin === window.location.origin ? this.taskIdFromPath(url.pathname) : null
+        },
+
+        taskIdFromPath(pathname) {
+            let match = pathname.replace(/\/+$/, '').match(/^(.*)\/tasks\/(\d+)$/)
+
+            return match && match[1] === this.projectPath ? Number(match[2]) : null
+        },
+    }))
+})

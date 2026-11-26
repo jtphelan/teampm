@@ -112,6 +112,7 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 Local dev runs on **DDEV**: https://teampm.ddev.site, MySQL 8.4, Mailpit at https://teampm.ddev.site:8026.
 - A queue worker (`queue:listen`) runs as a DDEV daemon.
 - DDEV compiles Blade views to `/tmp/teampm-views` inside the container (`VIEW_COMPILED_PATH`), so host test runs and DDEV page loads don't overwrite each other's compiled Livewire views. If you see `filemtime(): stat failed`, run `php artisan view:clear` on the side that fails.
+- Don't run `php artisan optimize` (or `route:cache`/`config:cache`) in the main checkout: mutagen syncs `bootstrap/cache` between the host and DDEV, and a cached route list breaks tests such as the dev-login ones. If it happens, run `php artisan optimize:clear` and `ddev artisan optimize:clear`.
 - Run `ddev start` first. The Boost MCP server runs inside DDEV (`ddev exec php artisan boost:mcp`).
 
 | Task | Command |
@@ -122,6 +123,7 @@ Local dev runs on **DDEV**: https://teampm.ddev.site, MySQL 8.4, Mailpit at http
 | Static analysis | `vendor/bin/phpstan analyse --memory-limit=1G` |
 | Frontend build | `ddev npm run build` in the main checkout (its `node_modules` holds Linux bindings); plain `npm run build` in worktrees |
 | Full CI check | `composer test` |
+| Create an admin (registration is off) | `php artisan users:create-admin` (or `--send-reset-link`); the demo seeder refuses to run in production |
 
 **Worktrees (parallel agents):** run `composer worktree:setup` in a fresh worktree.
 - It copies `auth.json` from the main checkout, creates `.env` from `.env.example` (SQLite), installs dependencies, migrates and seeds, then builds assets.

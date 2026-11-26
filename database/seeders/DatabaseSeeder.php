@@ -19,6 +19,7 @@ use Carbon\CarbonInterface;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use RuntimeException;
 
 class DatabaseSeeder extends Seeder
 {
@@ -26,9 +27,15 @@ class DatabaseSeeder extends Seeder
 
     /**
      * Seed the local demo data. Users are upserted by email; the demo projects are only created once.
+     *
+     * @throws RuntimeException in production: the demo accounts all use the password "password"
      */
     public function run(): void
     {
+        if (app()->isProduction()) {
+            throw new RuntimeException('The demo seeder creates accounts with the password "password" and never runs in production. Use `php artisan users:create-admin` instead.');
+        }
+
         $company = Company::query()->firstOrCreate(['name' => 'Corwin and Sons']);
 
         $admin = $this->user('admin@teampm.test', 'Avery Admin', UserType::Admin);

@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Livewire\Blaze\Blaze;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -29,6 +30,27 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         $this->configureSearchMacros();
+        $this->configureBlaze();
+    }
+
+    /**
+     * Blaze compiles the anonymous Blade components in resources/views/components into PHP functions (Flux's own
+     * components opt in themselves). The Livewire single-file components (⚡) in the same directories aren't Blade
+     * components, so they stay out. Memoization and folding are off.
+     */
+    protected function configureBlaze(): void
+    {
+        $components = resource_path('views/components');
+        $optimizer = Blaze::optimize()->in($components);
+
+        $livewireComponents = [
+            ...glob($components.'/⚡*.blade.php') ?: [],
+            ...glob($components.'/*/⚡*.blade.php') ?: [],
+        ];
+
+        foreach ($livewireComponents as $livewireComponent) {
+            $optimizer->in($livewireComponent, compile: false);
+        }
     }
 
     /**

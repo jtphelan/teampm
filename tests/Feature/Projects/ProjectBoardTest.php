@@ -385,6 +385,21 @@ class ProjectBoardTest extends TestCase
             ->assertSee(['data-test="task-board"', 'data-test="task-detail"'], false);
     }
 
+    public function test_a_task_url_shows_the_board_with_the_filters_from_its_query_string_behind_the_flyout(): void
+    {
+        $project = Project::factory()->create();
+        $list = TaskList::factory()->for($project)->create();
+        $task = Task::factory()->for($list)->create(['title' => 'Order scaffolding']);
+        Task::factory()->for($list)->inProgress()->create(['title' => 'Paint the hallway']);
+
+        $response = $this->actingAs(User::factory()->admin()->create())
+            ->get(route('projects.tasks.show', [$project, $task, 'view' => 'board', 'search' => 'scaffold']));
+
+        $response->assertOk()
+            ->assertSee(['data-test="task-board"', 'data-test="board-count-in_progress">0<', 'data-test="task-detail"'], false)
+            ->assertDontSee('data-test="task-lists"', false);
+    }
+
     public function test_task_updated_event_re_renders_the_board(): void
     {
         $project = Project::factory()->create();

@@ -812,7 +812,7 @@ new class extends Component
                     $hasMoreCompleted = $columnStatus === App\Enums\TaskStatus::Completed && $column['count'] > $column['tasks']->count();
                 @endphp
 
-                <flux:kanban.column class="h-full w-full! max-w-none!" wire:key="board-column-{{ $columnStatus->value }}" data-board-column="{{ $columnStatus->value }}">
+                <flux:kanban.column class="h-full w-full! max-w-none! dark:bg-zinc-900/50" wire:key="board-column-{{ $columnStatus->value }}" data-board-column="{{ $columnStatus->value }}">
                     <flux:kanban.column.header>
                         <flux:heading>{{ $columnStatus->label() }}</flux:heading>
 

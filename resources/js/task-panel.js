@@ -4,7 +4,8 @@
  *
  * - Task links are plain links: <a href="/projects/{project}/tasks/{task}" data-task-link="{task}">. A delegated
  *   click handler opens links to this project's tasks in the flyout: it skips modifier-key and middle clicks, pushes
- *   the task URL onto the history, opens the dialog and calls $wire.open(id).
+ *   the task URL onto the history, opens the dialog and calls $wire.open(id). A link without a query string of its
+ *   own takes the page's (?view=board and the filters), so reloading the task URL shows the same page behind it.
  * - Closing goes back past the entries the panel pushed, or, when the task URL was opened directly, replaces it with
  *   the project URL plus the current query string. Then $wire.close().
  * - Back/forward (popstate) re-reads the path: a task URL of this project opens that task, any other URL of this
@@ -167,6 +168,8 @@ document.addEventListener('alpine:init', () => {
 
         openTask(taskId, href) {
             let url = new URL(href, window.location.href)
+
+            if (url.search === '') url.search = window.location.search
 
             if (url.pathname !== window.location.pathname) {
                 let depth = (window.history.state?.taskPanel?.depth ?? 0) + 1

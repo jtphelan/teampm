@@ -1,0 +1,87 @@
+{
+  "FromName": "Reply Sender",
+  "MessageStream": "inbound",
+  "From": "sender@example.com",
+  "FromFull": {
+    "Email": "sender@example.com",
+    "Name": "Reply Sender",
+    "MailboxHash": ""
+  },
+  "To": "\"TeamPM\" <reply-address@reply.teampm.test>",
+  "ToFull": [
+    {
+      "Email": "reply-address@reply.teampm.test",
+      "Name": "TeamPM",
+      "MailboxHash": ""
+    }
+  ],
+  "Cc": "",
+  "CcFull": [],
+  "Bcc": "",
+  "BccFull": [],
+  "OriginalRecipient": "reply-address@reply.teampm.test",
+  "Subject": "Automatic reply: [Website Redesign] Homepage wireframes",
+  "MessageID": "0e3c7a5b-5b1f-4c37-9d2b-6a9f3c1e7d20",
+  "ReplyTo": "",
+  "MailboxHash": "",
+  "Date": "Thu, 26 Nov 2026 09:15:00 -0600",
+  "TextBody": "I am out of the office until Monday and will reply when I return.\n",
+  "HtmlBody": "<p>I am out of the office until Monday and will reply when I return.</p>",
+  "StrippedTextReply": "",
+  "Tag": "",
+  "Headers": [
+    {
+      "Name": "Return-Path",
+      "Value": "<sender@example.com>"
+    },
+    {
+      "Name": "Received",
+      "Value": "by p-pm-inboundg02a-aws-useast1a.inbound.postmarkapp.com (Postfix, from userid 996) id 8ED1A453CA4; Thu, 26 Nov 2026 15:15:00 +0000 (UTC)"
+    },
+    {
+      "Name": "X-Spam-Checker-Version",
+      "Value": "SpamAssassin 3.4.0 (2014-02-07) on p-pm-inboundg02a-aws-useast1a"
+    },
+    {
+      "Name": "X-Spam-Status",
+      "Value": "No"
+    },
+    {
+      "Name": "X-Spam-Score",
+      "Value": "-0.1"
+    },
+    {
+      "Name": "X-Spam-Tests",
+      "Value": "DKIM_SIGNED,DKIM_VALID,DKIM_VALID_AU,SPF_PASS"
+    },
+    {
+      "Name": "Received-SPF",
+      "Value": "pass (example.com: Sender is authorized to use 'sender@example.com' in 'mfrom' identity (mechanism 'include:_spf.example.com' matched)) receiver=p-pm-inboundg02a-aws-useast1a; identity=mailfrom; envelope-from=\"sender@example.com\"; helo=mail.example.com; client-ip=203.0.113.25"
+    },
+    {
+      "Name": "MIME-Version",
+      "Value": "1.0"
+    },
+    {
+      "Name": "Message-ID",
+      "Value": "<CAGXpo2WKfxHWZ5UFYCR3H_J9SNMG+5AXUovfEFL6DjWBJSyZaA@mail.example.com>"
+    },
+    {
+      "Name": "In-Reply-To",
+      "Value": "<task.1.c@reply.teampm.test>"
+    },
+    {
+      "Name": "References",
+      "Value": "<task.1.c@reply.teampm.test>"
+    },
+    {
+      "Name": "Auto-Submitted",
+      "Value": "auto-replied"
+    },
+    {
+      "Name": "X-Auto-Response-Suppress",
+      "Value": "All"
+    }
+  ],
+  "Attachments": []
+}

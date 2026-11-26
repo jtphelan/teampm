@@ -9,6 +9,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Isolate;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 /*
@@ -68,6 +69,15 @@ new #[Isolate] class extends Component
             'project' => $comment->task->project_id,
             'task' => $comment->task_id,
         ], navigate: true);
+    }
+
+    /**
+     * Re-render with fresh counts once another component (such as an opened comment thread) marks notifications read.
+     */
+    #[On('notifications-read')]
+    public function refreshNotifications(): void
+    {
+        unset($this->notifications, $this->unreadCount);
     }
 
     public function markAllRead(): void

@@ -14,14 +14,14 @@ class DeactivateUserTest extends TestCase
 {
     use InteractsWithActions, RefreshDatabase;
 
-    public function test_deactivation_ends_sessions_invalidates_reply_addresses_and_discards_the_running_timer(): void
+    public function test_deactivation_ends_sessions_invalidates_reply_addresses_and_records_the_running_timer(): void
     {
         $this->freezeTime();
         $subcontractor = User::factory()->subcontractor()->create(['reply_token_version' => 3]);
         $bystander = User::factory()->subcontractor()->create();
         $this->storeSession('sub-session', $subcontractor);
         $this->storeSession('bystander-session', $bystander);
-        $timer = Timer::factory()->for($subcontractor)->create();
+        $timer = Timer::factory()->for($subcontractor)->create(['started_at' => now()->subMinutes(45)]);
 
         app(DeactivateUser::class)->handle(User::factory()->admin()->create(), $subcontractor);
 
@@ -29,6 +29,7 @@ class DeactivateUserTest extends TestCase
         $this->assertDatabaseMissing('sessions', ['id' => 'sub-session']);
         $this->assertDatabaseHas('sessions', ['id' => 'bystander-session']);
         $this->assertModelMissing($timer);
+        $this->assertDatabaseHas('time_entries', ['user_id' => $subcontractor->id, 'task_id' => $timer->task_id, 'minutes' => 45]);
     }
 
     public function test_a_deactivated_user_can_no_longer_log_in(): void

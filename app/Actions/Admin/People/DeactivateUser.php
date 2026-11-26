@@ -2,6 +2,7 @@
 
 namespace App\Actions\Admin\People;
 
+use App\Actions\Time\StopTimer;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
@@ -10,9 +11,11 @@ use Illuminate\Support\Str;
 
 class DeactivateUser
 {
+    public function __construct(private StopTimer $stopTimer) {}
+
     /**
      * Deactivate a person so they can no longer sign in or reply by email. Their sessions and "remember me" token are
-     * revoked, their signed reply addresses stop working, and a running timer is discarded. Deactivating a deactivated
+     * revoked, their signed reply addresses stop working, and a running timer is stopped and recorded as a time entry. Deactivating a deactivated
      * user changes nothing.
      *
      * @throws AuthorizationException when the actor may not deactivate the user (for example, themselves)
@@ -37,7 +40,7 @@ class DeactivateUser
                 ->where('user_id', $user->getKey())
                 ->delete();
 
-            $user->timer()->delete();
+            $this->stopTimer->handle($user);
         });
     }
 }

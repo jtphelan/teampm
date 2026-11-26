@@ -42,7 +42,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Edit or delete own comments | yes | yes | yes |
 | Transfer a comment to the other side | yes | no | no |
 | Track and log time | yes | no | yes |
-| Time reports | all | no | own only |
+| Time reports | all | no | no (own entries on /time) |
 | Manage companies, people, tags, invitations | yes | no | no |
 
 Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()`).

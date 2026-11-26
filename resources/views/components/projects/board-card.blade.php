@@ -1,0 +1,99 @@
+{{--
+    One task on the project's board. The page loads everything it shows: `assignees` (already limited to people the
+    viewer may see), `tags`, `taskList`, and the viewer-scoped `visible_comments_count` and `visible_attachments_count`.
+
+    The title is the same plain link carrying `data-task-link` as a task row; resources/js/task-panel.js intercepts it to
+    open the flyout, so never add a click handler to it. `$draggable` adds the drag handle (the page decides it from
+    TaskPolicy), `$showList` the list's name, and `$canManage` (admins) the hidden-flag indicators.
+
+    Usage: <x-projects.board-card :task="$task" :project="$project" :viewer="$viewer" :draggable="true" wire:key="…" />
+--}}
+@props([
+    'task',
+    'project',
+    'viewer',
+    'draggable' => false,
+    'showList' => true,
+    'canManage' => false,
+])
+
+@php
+    $isOverdue = $task->status !== App\Enums\TaskStatus::Completed
+        && $task->due_on !== null
+        && $task->due_on->toDateString() < now($viewer->timezone)->toDateString();
+@endphp
+
+<flux:kanban.card {{ $attributes->class('group') }} data-task-card="{{ $task->id }}">
+    <div class="flex items-start gap-1.5">
+        @if ($draggable)
+            <span
+                wire:sort:handle
+                data-board-handle
+                class="-ms-1 mt-0.5 shrink-0 cursor-grab text-zinc-300 active:cursor-grabbing dark:text-zinc-500"
+                aria-hidden="true"
+            >
+                <flux:icon.bars-2 variant="micro" />
+            </span>
+        @endif
+
+        <a
+            href="{{ route('projects.tasks.show', [$project, $task]) }}"
+            data-task-link="{{ $task->id }}"
+            class="min-w-0 flex-1 text-sm font-medium break-words text-zinc-800 hover:underline dark:text-white"
+        >{{ $task->title }}</a>
+
+        @if ($canManage)
+            <x-projects.hidden-flags :record="$task" />
+        @endif
+    </div>
+
+    @if ($showList)
+        <flux:text size="sm" class="mt-0.5 truncate" data-test="card-list">{{ $task->taskList->name }}</flux:text>
+    @endif
+
+    @if ($task->tags->isNotEmpty())
+        <div class="mt-2 flex flex-wrap gap-1">
+            @foreach ($task->tags as $tag)
+                <flux:badge size="sm" :color="$tag->color" wire:key="board-task-{{ $task->id }}-tag-{{ $tag->id }}">{{ $tag->name }}</flux:badge>
+            @endforeach
+        </div>
+    @endif
+
+    <div class="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1">
+        <flux:badge size="sm" :color="$task->priority->color()" data-test="priority">{{ $task->priority->label() }}</flux:badge>
+
+        @if ($task->due_on)
+            <span
+                @class([
+                    'inline-flex items-center gap-1 text-xs tabular-nums',
+                    'font-medium text-red-600 dark:text-red-400' => $isOverdue,
+                    'text-zinc-500 dark:text-zinc-400' => ! $isOverdue,
+                ])
+                data-test="due-on"
+                @if ($isOverdue) data-overdue @endif
+            >
+                <flux:icon.calendar variant="micro" />
+                <time datetime="{{ $task->due_on->toDateString() }}">{{ $task->due_on->format($task->due_on->isCurrentYear() ? 'M j' : 'M j, Y') }}</time>
+                @if ($isOverdue)
+                    <span class="sr-only">{{ __('(overdue)') }}</span>
+                @endif
+            </span>
+        @endif
+
+        @if ($task->visible_comments_count > 0)
+            <span class="inline-flex items-center gap-0.5 text-xs text-zinc-500 tabular-nums dark:text-zinc-400" data-test="comment-count">
+                <flux:icon.chat-bubble-left variant="micro" />
+                <span class="sr-only">{{ __('Comments:') }}</span>{{ $task->visible_comments_count }}
+            </span>
+        @endif
+
+        @if ($task->visible_attachments_count > 0)
+            <span class="inline-flex items-center gap-0.5 text-xs text-zinc-500 tabular-nums dark:text-zinc-400" data-test="attachment-count">
+                <flux:icon.paper-clip variant="micro" />
+                <span class="sr-only">{{ __('Files:') }}</span>{{ $task->visible_attachments_count }}
+            </span>
+        @endif
+
+        <x-projects.people :people="$task->assignees" :viewer="$viewer" :limit="3" class="ms-auto" />
+    </div>
+</flux:kanban.card>

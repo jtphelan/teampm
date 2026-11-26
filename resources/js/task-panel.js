@@ -19,7 +19,8 @@
  * Entries the panel pushes carry { taskPanel: { taskId, depth } } and deliberately no `alpine` key, so Livewire's
  * navigate popstate handler leaves them alone. `depth` counts the panel entries stacked above the page's own entry.
  *
- * $followLink(href, taskId) lets elements that can't be anchors (flux:command items) behave like these links.
+ * $followLink(href, taskId) lets elements that can't be anchors (flux:command items) and the search palette's task
+ * results behave like these links: a task of this project opens in the flyout, anything else navigates.
  */
 
 let openTaskLinkEvent = 'task-panel:open-link'

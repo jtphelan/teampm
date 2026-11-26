@@ -232,7 +232,30 @@ new class extends Component
                 return
             }
 
-            Livewire.navigate(result.href)
+            this.follow(result)
+        },
+
+        {{-- A plain click on a task result goes through follow(); modifier and middle clicks keep the browser's default. --}}
+        click(event, result) {
+            if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+
+            event.preventDefault()
+
+            this.follow(result)
+        },
+
+        {{--
+            A task in the project behind the palette opens in that page's flyout ($followLink asks resources/js/task-panel.js,
+            which keeps the page's view and filters); any other result navigates.
+        --}}
+        follow(result) {
+            let taskId = result.dataset.searchTask
+
+            if (taskId === undefined) return Livewire.navigate(result.href)
+
+            {{-- Called from inside the modal, where $root is Flux's dialog, so close it by name rather than via dialog(). --}}
+            this.$flux.modal('search-palette').close()
+            this.$followLink(result.href, Number(taskId))
         },
 
         handleShortcut(event) {
@@ -359,7 +382,6 @@ new class extends Component
                             @foreach ($tasks as $task)
                                 <a
                                     href="{{ route('projects.tasks.show', [$task->project, $task]) }}"
-                                    wire:navigate
                                     wire:key="search-task-{{ $task->id }}"
                                     id="search-result-task-{{ $task->id }}"
                                     role="option"
@@ -367,6 +389,7 @@ new class extends Component
                                     tabindex="-1"
                                     class="flex items-center gap-3 rounded-md px-2 py-2 text-sm data-active:bg-zinc-100 dark:data-active:bg-zinc-600"
                                     x-on:mousemove="active === results().indexOf($el) || activate(results().indexOf($el))"
+                                    x-on:click="click($event, $el)"
                                     data-search-result
                                     data-search-task="{{ $task->id }}"
                                 >

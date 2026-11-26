@@ -49,6 +49,17 @@ class SearchPaletteTest extends TestCase
         $palette->assertSeeHtml('href="'.route('projects.show', $project).'"');
     }
 
+    public function test_task_results_open_through_the_flyout_while_project_results_navigate(): void
+    {
+        $project = Project::factory()->create(['name' => 'Website Relaunch']);
+        $task = Task::factory()->for(TaskList::factory()->for($project))->create(['title' => 'Relaunch checklist']);
+
+        $palette = Livewire::actingAs(User::factory()->admin()->create())->test('search.palette')->set('query', 'relaunch');
+
+        $this->assertMatchesRegularExpression('/<a(?=[^>]*data-search-project="'.$project->id.'")(?=[^>]*wire:navigate)[^>]*>/', $palette->html());
+        $this->assertMatchesRegularExpression('/<a(?=[^>]*data-search-task="'.$task->id.'")(?=[^>]*x-on:click="click\(\$event, \$el\)")(?![^>]*wire:navigate)[^>]*>/', $palette->html());
+    }
+
     #[DataProvider('nonAdmins')]
     public function test_never_finds_hidden_trashed_or_foreign_tasks_by_title_or_number(UserType $type): void
     {

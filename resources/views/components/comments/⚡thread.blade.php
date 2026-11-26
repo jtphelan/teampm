@@ -708,7 +708,7 @@ new class extends Component
             </ol>
         @endif
 
-        <div id="comment-composer-{{ $task->id }}" class="scroll-mt-24 space-y-4 rounded-lg border border-zinc-200 p-4 dark:border-white/10" data-test="comment-composer">
+        <div id="comment-composer-{{ $task->id }}" class="scroll-mt-24 space-y-4 rounded-lg border border-zinc-200 p-4 dark:border-white/10" data-test="comment-composer" data-flyout-section="comments">
             @if ($transferSource)
                 <flux:callout icon="arrows-right-left" color="violet" data-test="comment-transfer-callout">
                     <flux:callout.heading>

@@ -6,13 +6,20 @@
     so never add a click handler to it. `$canManage` (admins) adds the drag handle, the clickable completion circle
     and the hidden-flag indicators.
 
-    Usage: <x-projects.task-row :task="$task" :project="$project" :viewer="$viewer" :can-manage="true" wire:key="…" />
+    `$actions` (App\Actions\Tasks\TaskRowActions) is what the viewer may do from the row. The due date, assignees,
+    priority and status the viewer may change become buttons (`data-inline-edit`), tags they may manage get a × on hover
+    (`data-remove-tag`), and the round "‹" button (`data-row-actions`) opens the quick-actions toolbar. The row only
+    carries these attributes: resources/js/inline-editing.js (on the page's list) handles them, and the inline editor
+    loads each field's options only once it is opened.
+
+    Usage: <x-projects.task-row :task="$task" :project="$project" :viewer="$viewer" :can-manage="true" :actions="[…]" wire:key="…" />
 --}}
 @props([
     'task',
     'project',
     'viewer',
     'canManage' => false,
+    'actions' => [],
 ])
 
 @php
@@ -20,10 +27,12 @@
     $isOverdue = ! $isCompleted
         && $task->due_on !== null
         && $task->due_on->toDateString() < now($viewer->timezone)->toDateString();
+    $canEdit = fn (string $field): bool => in_array($field, $actions, true);
+    $editableCell = 'rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 @endphp
 
 <div
-    {{ $attributes->class('group flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-zinc-100 px-2 py-2 last:border-b-0 hover:bg-zinc-50 dark:border-white/5 dark:hover:bg-white/[0.03]') }}
+    {{ $attributes->class('group relative flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-zinc-100 py-2 ps-2 pe-10 last:border-b-0 hover:bg-zinc-50 dark:border-white/5 dark:hover:bg-white/[0.03]') }}
     data-task-row="{{ $task->id }}"
 >
     <div class="flex min-w-0 flex-1 basis-64 items-center gap-2">
@@ -87,17 +96,43 @@
 
     <div class="flex flex-wrap items-center gap-2 ps-7 sm:ms-auto sm:ps-0">
         @foreach ($task->tags as $tag)
-            <flux:badge size="sm" :color="$tag->color" wire:key="task-{{ $task->id }}-tag-{{ $tag->id }}">{{ $tag->name }}</flux:badge>
+            <flux:badge size="sm" :color="$tag->color" wire:key="task-{{ $task->id }}-tag-{{ $tag->id }}">
+                {{ $tag->name }}
+
+                @if ($canEdit('tags'))
+                    {{-- The × shows on hover and keyboard focus; styled in resources/css/app.css. --}}
+                    <button type="button" aria-label="{{ __('Remove tag :tag', ['tag' => $tag->name]) }}" data-remove-tag="{{ $tag->id }}"></button>
+                @endif
+            </flux:badge>
         @endforeach
 
-        <x-projects.people :people="$task->assignees" :viewer="$viewer" :limit="3" />
+        @if ($task->assignees->isNotEmpty())
+            @if ($canEdit('assignees'))
+                <button type="button" class="{{ $editableCell }}" aria-label="{{ __('Change assignees') }}" aria-haspopup="dialog" data-inline-edit="assignees">
+                    <x-projects.people :people="$task->assignees" :viewer="$viewer" :limit="3" />
+                </button>
+            @else
+                <x-projects.people :people="$task->assignees" :viewer="$viewer" :limit="3" />
+            @endif
+        @endif
 
         @if ($task->due_on)
-            <span
+            @php
+                $dueTag = $canEdit('due_on') ? 'button' : 'span';
+            @endphp
+
+            <{{ $dueTag }}
+                @if ($canEdit('due_on'))
+                    type="button"
+                    aria-haspopup="dialog"
+                    aria-label="{{ __('Due date: :date', ['date' => $task->due_on->format('M j, Y')]) }}"
+                    data-inline-edit="due_on"
+                @endif
                 @class([
                     'inline-flex items-center gap-1 text-xs tabular-nums',
                     'font-medium text-red-600 dark:text-red-400' => $isOverdue,
                     'text-zinc-500 dark:text-zinc-400' => ! $isOverdue,
+                    $editableCell.' -mx-1 px-1 py-0.5 hover:bg-zinc-800/5 hover:text-zinc-800 dark:hover:bg-white/10 dark:hover:text-white' => $canEdit('due_on'),
                 ])
                 data-test="due-on"
                 @if ($isOverdue) data-overdue @endif
@@ -107,11 +142,30 @@
                 @if ($isOverdue)
                     <span class="sr-only">{{ __('(overdue)') }}</span>
                 @endif
-            </span>
+            </{{ $dueTag }}>
         @endif
 
-        <flux:badge size="sm" :color="$task->priority->color()" data-test="priority">{{ $task->priority->label() }}</flux:badge>
+        @if ($canEdit('priority'))
+            <flux:badge as="button" size="sm" :color="$task->priority->color()" :aria-label="__('Priority: :priority', ['priority' => $task->priority->label()])" aria-haspopup="dialog" data-inline-edit="priority" data-test="priority">{{ $task->priority->label() }}</flux:badge>
+        @else
+            <flux:badge size="sm" :color="$task->priority->color()" data-test="priority">{{ $task->priority->label() }}</flux:badge>
+        @endif
 
-        <flux:badge size="sm" :color="$task->status->color()" data-test="status">{{ $task->status->label() }}</flux:badge>
+        @if ($canEdit('status'))
+            <flux:badge as="button" size="sm" :color="$task->status->color()" :aria-label="__('Status: :status', ['status' => $task->status->label()])" aria-haspopup="dialog" data-inline-edit="status" data-test="status">{{ $task->status->label() }}</flux:badge>
+        @else
+            <flux:badge size="sm" :color="$task->status->color()" data-test="status">{{ $task->status->label() }}</flux:badge>
+        @endif
     </div>
+
+    @if ($actions !== [])
+        {{-- The round "‹" button, styled (icon included) in resources/css/app.css so every row's markup stays small. --}}
+        <button
+            type="button"
+            aria-label="{{ __('Quick actions for :title', ['title' => $task->title]) }}"
+            aria-haspopup="true"
+            x-bind:aria-expanded="toolbarTaskId === {{ $task->id }}"
+            data-row-actions="{{ implode(' ', $actions) }}"
+        ></button>
+    @endif
 </div>

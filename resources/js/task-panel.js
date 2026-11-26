@@ -19,6 +19,9 @@
  * Entries the panel pushes carry { taskPanel: { taskId, depth } } and deliberately no `alpine` key, so Livewire's
  * navigate popstate handler leaves them alone. `depth` counts the panel entries stacked above the page's own entry.
  *
+ * A task link may carry a #comments, #files or #time hash; the flyout then scrolls to that section once it shows the
+ * task (the task list's quick-actions toolbar links to them).
+ *
  * $followLink(href, taskId) lets elements that can't be anchors (flux:command items) and the search palette's task
  * results behave like these links: a task of this project opens in the flyout, anything else navigates.
  */
@@ -186,7 +189,23 @@ document.addEventListener('alpine:init', () => {
 
             this.show()
 
-            if (!isShowingTask) this.$wire.open(taskId)
+            if (isShowingTask) return this.scrollToSection()
+
+            Promise.resolve(this.$wire.open(taskId)).then(() => this.scrollToSection())
+        },
+
+        /*
+         * A task URL with a #comments, #files or #time hash (the task list's quick actions link to them) scrolls the
+         * flyout to that section ([data-flyout-section]) once the task is shown.
+         */
+        scrollToSection() {
+            let section = window.location.hash.slice(1)
+
+            if (!/^[a-z]+$/.test(section)) return
+
+            this.$nextTick(() => {
+                this.dialog()?.querySelector(`[data-flyout-section="${section}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+            })
         },
 
         leaveTaskUrl() {

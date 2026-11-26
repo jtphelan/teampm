@@ -1,6 +1,6 @@
 <?php
 
-use App\Actions\Comments\NotifiableUsers;
+use App\Actions\Tasks\AssignableUsers;
 use App\Actions\Tasks\DeleteTask;
 use App\Actions\Tasks\SyncTaskAssignees;
 use App\Actions\Tasks\SyncTaskTags;
@@ -210,14 +210,7 @@ new class extends Component
             return new Collection;
         }
 
-        $viewer = $this->viewer();
-        $notifiableUsers = app(NotifiableUsers::class);
-
-        return $notifiableUsers->for($task, Side::Client)
-            ->merge($notifiableUsers->for($task, Side::Subcontractor))
-            ->filter(fn (User $user): bool => $viewer->canSee($user))
-            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
-            ->values();
+        return app(AssignableUsers::class)->for($task, $this->viewer());
     }
 
     /**

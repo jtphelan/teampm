@@ -157,3 +157,54 @@ select:focus[data-flux-control] {
         @apply my-5 border-zinc-200 dark:border-zinc-700;
     }
 }
+
+/*
+ * Inline editing in the project's task list (resources/js/inline-editing.js). Styled here rather than in the markup, so
+ * each row's HTML stays small:
+ * - [data-row-actions], the round "‹" button that opens a row's quick-actions toolbar. It shows on row hover, on
+ *   keyboard focus and always on touch screens, and the row stays highlighted while its toolbar is open.
+ * - [data-remove-tag], the × on a tag, which shows while the tag is hovered or the × has keyboard focus.
+ */
+@layer components {
+    [data-row-actions] {
+        @apply absolute end-1.5 top-1/2 grid size-6 -translate-y-1/2 place-items-center rounded-full border border-zinc-200 bg-white text-zinc-500 opacity-0 shadow-xs transition-opacity dark:border-zinc-600 dark:bg-zinc-700 dark:text-zinc-300;
+        @apply hover:text-zinc-800 dark:hover:text-white;
+        @apply focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
+        @apply pointer-coarse:opacity-100;
+    }
+
+    [data-task-row]:hover > [data-row-actions],
+    [data-row-actions][aria-expanded='true'] {
+        @apply opacity-100;
+    }
+
+    [data-task-row]:has(> [data-row-actions][aria-expanded='true']) {
+        @apply bg-zinc-50 dark:bg-white/[0.03];
+    }
+
+    [data-remove-tag] {
+        @apply sr-only;
+    }
+
+    [data-flux-badge]:hover > [data-remove-tag],
+    [data-remove-tag]:focus-visible {
+        @apply not-sr-only -my-1 -me-1 ms-0.5 rounded-sm p-0.5 opacity-60 hover:opacity-100 focus-visible:opacity-100 focus-visible:outline-2 focus-visible:outline-accent;
+    }
+
+    [data-row-actions]::before,
+    [data-remove-tag]::before {
+        @apply block size-4 bg-current;
+        content: '';
+        mask: var(--inline-editing-icon) center / contain no-repeat;
+    }
+
+    /* Heroicons micro chevron-left and x-mark. */
+    [data-row-actions]::before {
+        --inline-editing-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M9.78 4.22a.75.75 0 0 1 0 1.06L7.06 8l2.72 2.72a.75.75 0 1 1-1.06 1.06L5.47 8.53a.75.75 0 0 1 0-1.06l3.25-3.25a.75.75 0 0 1 1.06 0Z'/%3E%3C/svg%3E");
+    }
+
+    [data-remove-tag]::before {
+        @apply size-3;
+        --inline-editing-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M5.28 4.22a.75.75 0 0 0-1.06 1.06L6.94 8l-2.72 2.72a.75.75 0 1 0 1.06 1.06L8 9.06l2.72 2.72a.75.75 0 1 0 1.06-1.06L9.06 8l2.72-2.72a.75.75 0 0 0-1.06-1.06L8 6.94 5.28 4.22Z'/%3E%3C/svg%3E");
+    }
+}

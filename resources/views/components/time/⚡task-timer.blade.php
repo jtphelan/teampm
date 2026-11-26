@@ -354,7 +354,7 @@ new class extends Component
             $entries = $this->entries;
         @endphp
 
-        <section class="space-y-4" data-test="task-timer">
+        <section class="space-y-4" data-test="task-timer" data-flyout-section="time">
             <div class="flex items-center justify-between gap-2">
                 <flux:heading size="lg" level="3">{{ __('Time') }}</flux:heading>
 

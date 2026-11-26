@@ -318,7 +318,7 @@ new class extends Component
     $viewer = auth()->user();
 @endphp
 
-<section class="space-y-4" data-test="task-files">
+<section class="space-y-4" data-test="task-files" data-flyout-section="files">
     <flux:heading size="lg" level="3">{{ __('Files') }}</flux:heading>
 
     @if ($task !== null)

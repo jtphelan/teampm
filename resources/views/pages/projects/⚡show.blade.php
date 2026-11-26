@@ -6,6 +6,7 @@ use App\Actions\TaskLists\ReorderTaskLists;
 use App\Actions\TaskLists\UpdateTaskList;
 use App\Actions\Tasks\CreateTask;
 use App\Actions\Tasks\MoveTask;
+use App\Actions\Tasks\TaskRowActions;
 use App\Actions\Tasks\UpdateTask;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
@@ -36,6 +37,10 @@ use Livewire\Component;
  * The tasks show as a list grouped by task list, or as a board with one column per status (?view=board), both filtered
  * through the query string. Everything they show is viewer-dependent, so it lives in uncached computed properties;
  * every action re-queries through visibleTo and authorizes through the shared actions.
+ *
+ * In the list, rows edit their task inline, as far as TaskRowActions allows the viewer: resources/js/inline-editing.js
+ * drives the cells, the tag ×, the quick-actions toolbar and the projects.inline-editor component, which saves through
+ * the same actions and dispatches task-updated.
  */
 new class extends Component
 {
@@ -141,8 +146,8 @@ new class extends Component
     }
 
     /**
-     * The flyout dispatches this after changing a task. Handling it re-renders the list, and the uncached computed
-     * properties re-query everything it shows.
+     * The flyout and the inline editor dispatch this after changing a task. Handling it re-renders the list, and the
+     * uncached computed properties re-query everything it shows.
      */
     #[On('task-updated')]
     public function refreshTasks(?int $taskId = null): void
@@ -173,29 +178,48 @@ new class extends Component
 
     /**
      * The tasks shown in the lists, in order. Assignees are limited to people the viewer may see, and the comment and
-     * file counts to what the viewer may see.
+     * file counts to what the viewer may see. Each task gets its (already loaded) list, which the policy checks behind
+     * the row actions read.
      *
      * @return Collection<int, Task>
      */
     #[Computed]
     public function tasks(): Collection
     {
-        $listIds = $this->lists->modelKeys();
+        $lists = $this->lists->keyBy('id');
 
-        if ($listIds === []) {
+        if ($lists->isEmpty()) {
             return new Collection;
         }
 
         $tasks = $this->withRowDetails($this->filteredTasks())
-            ->whereIn('task_list_id', $listIds)
+            ->whereIn('task_list_id', $lists->keys()->all())
             ->when($this->hidesCompleted(), fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->where('status', '!=', TaskStatus::Completed)
                 ->orWhereIn('task_list_id', $this->expandedListIds())))
             ->orderBy('position')
             ->orderBy('id')
-            ->get();
+            ->get()
+            ->each(fn (Task $task) => $task->setRelation('taskList', $lists->get($task->task_list_id)));
 
         return $this->withOnlyVisibleAssignees($tasks);
+    }
+
+    /**
+     * What the viewer may do from each row (TaskRowActions), keyed by task id: the fields the inline editor may change
+     * and the flyout shortcuts.
+     *
+     * @return array<int, list<string>>
+     */
+    #[Computed]
+    public function rowActions(): array
+    {
+        $viewer = $this->viewer();
+        $rowActions = app(TaskRowActions::class);
+
+        return $this->tasks
+            ->mapWithKeys(fn (Task $task): array => [$task->id => $rowActions->for($viewer, $task)])
+            ->all();
     }
 
     /**
@@ -870,166 +894,178 @@ new class extends Component
             @endforeach
         </flux:kanban>
     @else
-        <div
-            class="space-y-8"
-            @if ($this->canReorderLists) wire:sort="sortList" @endif
-            data-test="task-lists"
-        >
-            @foreach ($this->lists as $list)
-                @php
-                    $listTasks = $this->tasksByList->get($list->id, new Illuminate\Database\Eloquent\Collection);
-                    $completedCount = $this->completedCounts[$list->id] ?? 0;
-                    $isExpanded = in_array($list->id, $expandedLists);
-                    $taskCount = $listTasks->count() + ($isExpanded ? 0 : $completedCount);
-                @endphp
+        @php
+            $rowActions = $this->rowActions;
+        @endphp
 
-                <section
-                    wire:key="task-list-{{ $list->id }}"
-                    @if ($this->canReorderLists) wire:sort:item="{{ $list->id }}" @endif
-                    x-data="{ open: true }"
-                    data-task-list="{{ $list->id }}"
-                >
-                    <div class="flex items-center gap-2 border-b border-zinc-200 pb-2 dark:border-zinc-700">
-                        @if ($this->canReorderLists)
-                            <span wire:sort:handle class="cursor-grab text-zinc-300 active:cursor-grabbing dark:text-zinc-600" aria-hidden="true">
-                                <flux:icon.bars-2 variant="mini" />
-                            </span>
-                        @endif
+        {{-- Inline editing: resources/js/inline-editing.js, the quick-actions toolbar and the inline editor. --}}
+        <div x-data="inlineEditing" data-test="inline-editing">
+            <div
+                class="space-y-8"
+                @if ($this->canReorderLists) wire:sort="sortList" @endif
+                data-test="task-lists"
+            >
+                @foreach ($this->lists as $list)
+                    @php
+                        $listTasks = $this->tasksByList->get($list->id, new Illuminate\Database\Eloquent\Collection);
+                        $completedCount = $this->completedCounts[$list->id] ?? 0;
+                        $isExpanded = in_array($list->id, $expandedLists);
+                        $taskCount = $listTasks->count() + ($isExpanded ? 0 : $completedCount);
+                    @endphp
 
-                        <flux:button
-                            variant="ghost"
-                            size="xs"
-                            square
-                            icon="chevron-down"
-                            x-on:click="open = ! open"
-                            x-bind:aria-expanded="open"
-                            x-bind:class="open ? '' : '[&_svg]:-rotate-90'"
-                            :aria-label="__('Collapse or expand :list', ['list' => $list->name])"
-                        />
+                    <section
+                        wire:key="task-list-{{ $list->id }}"
+                        @if ($this->canReorderLists) wire:sort:item="{{ $list->id }}" @endif
+                        x-data="{ open: true }"
+                        data-task-list="{{ $list->id }}"
+                    >
+                        <div class="flex items-center gap-2 border-b border-zinc-200 pb-2 dark:border-zinc-700">
+                            @if ($this->canReorderLists)
+                                <span wire:sort:handle class="cursor-grab text-zinc-300 active:cursor-grabbing dark:text-zinc-600" aria-hidden="true">
+                                    <flux:icon.bars-2 variant="mini" />
+                                </span>
+                            @endif
 
-                        <flux:heading level="2" size="lg" class="min-w-0 truncate">
-                            <flux:link :href="route('projects.task-lists.show', [$project, $list])" wire:navigate variant="ghost">{{ $list->name }}</flux:link>
-                        </flux:heading>
-
-                        <flux:badge size="sm" :title="trans_choice(':count task|:count tasks', $taskCount, ['count' => $taskCount])"><span data-test="task-count-{{ $list->id }}">{{ $taskCount }}</span></flux:badge>
-
-                        @if ($canManage)
-                            <x-projects.hidden-flags :record="$list" />
-                        @endif
-
-                        <flux:spacer />
-
-                        @if ($this->canCreateTasks)
                             <flux:button
                                 variant="ghost"
-                                size="sm"
+                                size="xs"
                                 square
-                                icon="plus"
-                                x-on:click="open = true; $nextTick(() => $refs.newTask?.focus())"
-                                :aria-label="__('Add a task to :list', ['list' => $list->name])"
+                                icon="chevron-down"
+                                x-on:click="open = ! open"
+                                x-bind:aria-expanded="open"
+                                x-bind:class="open ? '' : '[&_svg]:-rotate-90'"
+                                :aria-label="__('Collapse or expand :list', ['list' => $list->name])"
                             />
-                        @endif
 
-                        @if ($canManage)
-                            <flux:dropdown position="bottom" align="end">
-                                <flux:button variant="ghost" size="sm" square icon="ellipsis-horizontal" :aria-label="__('List actions for :list', ['list' => $list->name])" />
+                            <flux:heading level="2" size="lg" class="min-w-0 truncate">
+                                <flux:link :href="route('projects.task-lists.show', [$project, $list])" wire:navigate variant="ghost">{{ $list->name }}</flux:link>
+                            </flux:heading>
 
-                                <flux:menu>
-                                    <flux:menu.item icon="pencil-square" wire:click="editList({{ $list->id }})">{{ __('Rename or edit description') }}</flux:menu.item>
+                            <flux:badge size="sm" :title="trans_choice(':count task|:count tasks', $taskCount, ['count' => $taskCount])"><span data-test="task-count-{{ $list->id }}">{{ $taskCount }}</span></flux:badge>
 
-                                    <flux:menu.separator />
+                            @if ($canManage)
+                                <x-projects.hidden-flags :record="$list" />
+                            @endif
 
-                                    <flux:menu.item
-                                        :icon="$list->hidden_from_clients ? 'eye' : 'eye-slash'"
-                                        wire:click="toggleListHidden({{ $list->id }}, 'hidden_from_clients')"
-                                    >{{ $list->hidden_from_clients ? __('Show to clients') : __('Hide from clients') }}</flux:menu.item>
+                            <flux:spacer />
 
-                                    <flux:menu.item
-                                        :icon="$list->hidden_from_subcontractors ? 'eye' : 'eye-slash'"
-                                        wire:click="toggleListHidden({{ $list->id }}, 'hidden_from_subcontractors')"
-                                    >{{ $list->hidden_from_subcontractors ? __('Show to subcontractors') : __('Hide from subcontractors') }}</flux:menu.item>
+                            @if ($this->canCreateTasks)
+                                <flux:button
+                                    variant="ghost"
+                                    size="sm"
+                                    square
+                                    icon="plus"
+                                    x-on:click="open = true; $nextTick(() => $refs.newTask?.focus())"
+                                    :aria-label="__('Add a task to :list', ['list' => $list->name])"
+                                />
+                            @endif
 
-                                    @if ((int) $list->all_tasks_count === 0)
+                            @if ($canManage)
+                                <flux:dropdown position="bottom" align="end">
+                                    <flux:button variant="ghost" size="sm" square icon="ellipsis-horizontal" :aria-label="__('List actions for :list', ['list' => $list->name])" />
+
+                                    <flux:menu>
+                                        <flux:menu.item icon="pencil-square" wire:click="editList({{ $list->id }})">{{ __('Rename or edit description') }}</flux:menu.item>
+
                                         <flux:menu.separator />
 
                                         <flux:menu.item
-                                            variant="danger"
-                                            icon="trash"
-                                            wire:click="deleteList({{ $list->id }})"
-                                            wire:confirm="{{ __('Delete the list :list?', ['list' => $list->name]) }}"
-                                        >{{ __('Delete list') }}</flux:menu.item>
-                                    @endif
-                                </flux:menu>
-                            </flux:dropdown>
-                        @endif
-                    </div>
+                                            :icon="$list->hidden_from_clients ? 'eye' : 'eye-slash'"
+                                            wire:click="toggleListHidden({{ $list->id }}, 'hidden_from_clients')"
+                                        >{{ $list->hidden_from_clients ? __('Show to clients') : __('Hide from clients') }}</flux:menu.item>
 
-                    <div x-show="open" class="space-y-2 pt-1">
-                        @if (filled($list->description))
-                            <flux:text class="px-2 pt-1 whitespace-pre-line">{{ $list->description }}</flux:text>
-                        @endif
+                                        <flux:menu.item
+                                            :icon="$list->hidden_from_subcontractors ? 'eye' : 'eye-slash'"
+                                            wire:click="toggleListHidden({{ $list->id }}, 'hidden_from_subcontractors')"
+                                        >{{ $list->hidden_from_subcontractors ? __('Show to subcontractors') : __('Hide from subcontractors') }}</flux:menu.item>
 
-                        <div
-                            @if ($canManage) wire:sort="sortTask" wire:sort:group="tasks" wire:sort:group-id="{{ $list->id }}" @endif
-                            @class(['min-h-3' => $canManage])
-                            data-test="task-rows-{{ $list->id }}"
-                        >
-                            @foreach ($listTasks as $listTask)
-                                <x-projects.task-row
-                                    :task="$listTask"
-                                    :project="$project"
-                                    :viewer="$viewer"
-                                    :can-manage="$canManage"
-                                    wire:key="task-{{ $listTask->id }}"
-                                    :wire:sort:item="$canManage ? $listTask->id : null"
-                                />
-                            @endforeach
+                                        @if ((int) $list->all_tasks_count === 0)
+                                            <flux:menu.separator />
+
+                                            <flux:menu.item
+                                                variant="danger"
+                                                icon="trash"
+                                                wire:click="deleteList({{ $list->id }})"
+                                                wire:confirm="{{ __('Delete the list :list?', ['list' => $list->name]) }}"
+                                            >{{ __('Delete list') }}</flux:menu.item>
+                                        @endif
+                                    </flux:menu>
+                                </flux:dropdown>
+                            @endif
                         </div>
 
-                        @if ($listTasks->isEmpty())
-                            <flux:text size="sm" class="px-2 py-1">
-                                @if ($this->isFiltered)
-                                    {{ __('No tasks match these filters.') }}
-                                @elseif ($completedCount > 0)
-                                    {{ __('No open tasks.') }}
-                                @else
-                                    {{ __('No tasks yet.') }}
-                                @endif
-                            </flux:text>
-                        @endif
+                        <div x-show="open" class="space-y-2 pt-1">
+                            @if (filled($list->description))
+                                <flux:text class="px-2 pt-1 whitespace-pre-line">{{ $list->description }}</flux:text>
+                            @endif
 
-                        @if ($completedCount > 0)
-                            <flux:button
-                                variant="subtle"
-                                size="xs"
-                                icon="check-circle"
-                                wire:click="toggleCompletedTasks({{ $list->id }})"
-                                data-test="toggle-completed-{{ $list->id }}"
+                            <div
+                                @if ($canManage) wire:sort="sortTask" wire:sort:group="tasks" wire:sort:group-id="{{ $list->id }}" @endif
+                                @class(['min-h-3' => $canManage])
+                                data-test="task-rows-{{ $list->id }}"
                             >
-                                {{ $isExpanded ? __('Hide completed tasks') : trans_choice('Show :count completed task|Show :count completed tasks', $completedCount, ['count' => $completedCount]) }}
-                            </flux:button>
-                        @endif
+                                @foreach ($listTasks as $listTask)
+                                    <x-projects.task-row
+                                        :task="$listTask"
+                                        :project="$project"
+                                        :viewer="$viewer"
+                                        :can-manage="$canManage"
+                                        :actions="$rowActions[$listTask->id] ?? []"
+                                        wire:key="task-{{ $listTask->id }}"
+                                        :wire:sort:item="$canManage ? $listTask->id : null"
+                                    />
+                                @endforeach
+                            </div>
 
-                        @if ($this->canCreateTasks)
-                            <form wire:submit="createTask({{ $list->id }})" class="flex items-center gap-2 px-2" data-test="add-task-{{ $list->id }}">
-                                <flux:icon.plus variant="mini" class="shrink-0 text-zinc-400" />
+                            @if ($listTasks->isEmpty())
+                                <flux:text size="sm" class="px-2 py-1">
+                                    @if ($this->isFiltered)
+                                        {{ __('No tasks match these filters.') }}
+                                    @elseif ($completedCount > 0)
+                                        {{ __('No open tasks.') }}
+                                    @else
+                                        {{ __('No tasks yet.') }}
+                                    @endif
+                                </flux:text>
+                            @endif
 
-                                <flux:input
-                                    wire:model="newTaskTitles.{{ $list->id }}"
-                                    x-ref="newTask"
-                                    size="sm"
-                                    variant="filled"
-                                    :placeholder="__('Add a task')"
-                                    :aria-label="__('Add a task to :list', ['list' => $list->name])"
-                                    autocomplete="off"
-                                />
-                            </form>
+                            @if ($completedCount > 0)
+                                <flux:button
+                                    variant="subtle"
+                                    size="xs"
+                                    icon="check-circle"
+                                    wire:click="toggleCompletedTasks({{ $list->id }})"
+                                    data-test="toggle-completed-{{ $list->id }}"
+                                >
+                                    {{ $isExpanded ? __('Hide completed tasks') : trans_choice('Show :count completed task|Show :count completed tasks', $completedCount, ['count' => $completedCount]) }}
+                                </flux:button>
+                            @endif
 
-                            <flux:error name="newTaskTitles.{{ $list->id }}" class="px-2" />
-                        @endif
-                    </div>
-                </section>
-            @endforeach
+                            @if ($this->canCreateTasks)
+                                <form wire:submit="createTask({{ $list->id }})" class="flex items-center gap-2 px-2" data-test="add-task-{{ $list->id }}">
+                                    <flux:icon.plus variant="mini" class="shrink-0 text-zinc-400" />
+
+                                    <flux:input
+                                        wire:model="newTaskTitles.{{ $list->id }}"
+                                        x-ref="newTask"
+                                        size="sm"
+                                        variant="filled"
+                                        :placeholder="__('Add a task')"
+                                        :aria-label="__('Add a task to :list', ['list' => $list->name])"
+                                        autocomplete="off"
+                                    />
+                                </form>
+
+                                <flux:error name="newTaskTitles.{{ $list->id }}" class="px-2" />
+                            @endif
+                        </div>
+                    </section>
+                @endforeach
+            </div>
+
+            <x-projects.row-toolbar :actions="array_values(array_unique(array_merge([], ...array_values($rowActions))))" />
+
+            <livewire:projects.inline-editor :project="$project" wire:key="inline-editor" />
         </div>
     @endif
 

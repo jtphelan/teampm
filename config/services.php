@@ -29,7 +29,7 @@ return [
              * keep old versions configured until mail signed with them should stop working.
              */
             'keys' => array_filter([
-                1 => env('REPLY_KEY_V1', env('APP_KEY')),
+                1 => env('REPLY_KEY_V1') ?: env('APP_KEY'),
                 2 => env('REPLY_KEY_V2'),
             ]),
         ],

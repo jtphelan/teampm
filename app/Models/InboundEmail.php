@@ -3,15 +3,17 @@
 namespace App\Models;
 
 use App\Enums\InboundEmailStatus;
+use App\Jobs\ProcessInboundEmail;
 use Database\Factories\InboundEmailFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\MassPrunable;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Prunable;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * @property int $id
@@ -36,7 +38,7 @@ use Illuminate\Support\Carbon;
 class InboundEmail extends Model
 {
     /** @use HasFactory<InboundEmailFactory> */
-    use HasFactory, MassPrunable;
+    use HasFactory, Prunable;
 
     /**
      * The model's default values for attributes, mirroring the database defaults.
@@ -92,5 +94,13 @@ class InboundEmail extends Model
     public function prunable(): Builder
     {
         return static::query()->where('created_at', '<=', now()->subDays(90));
+    }
+
+    /**
+     * Delete the stored webhook payload along with the record.
+     */
+    protected function pruning(): void
+    {
+        Storage::disk(ProcessInboundEmail::PAYLOAD_DISK)->delete($this->payload_path);
     }
 }

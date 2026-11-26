@@ -16,6 +16,23 @@ return [
 
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
+        'inbound' => [
+            'username' => env('POSTMARK_INBOUND_USERNAME'),
+            'password' => env('POSTMARK_INBOUND_PASSWORD'),
+            'max_attachment_bytes' => (int) env('POSTMARK_INBOUND_MAX_ATTACHMENT_BYTES', 20 * 1024 * 1024),
+        ],
+        'reply' => [
+            'domain' => env('REPLY_DOMAIN', 'reply.teampm.test'),
+            'current_key_version' => (int) env('REPLY_KEY_VERSION', 1),
+            /*
+             * Versioned HMAC keys for signed reply addresses. Add a new version to rotate;
+             * keep old versions configured until mail signed with them should stop working.
+             */
+            'keys' => array_filter([
+                1 => env('REPLY_KEY_V1', env('APP_KEY')),
+                2 => env('REPLY_KEY_V2'),
+            ]),
+        ],
     ],
 
     'resend' => [

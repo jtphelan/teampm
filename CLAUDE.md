@@ -96,7 +96,7 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 
 ## Conventions
 
-- Write PHP 8.3-compatible code. CI and `composer.json` target 8.3, even though the local CLI is 8.6 and DDEV is 8.4.
+- Write PHP 8.4-compatible code. The lock file (Symfony 8), CI, DDEV and production all run 8.4; the local CLI is 8.6, so avoid 8.5+ features such as the pipe operator.
 - Create files with `php artisan make:*`. Pages are SFCs:
   - `php artisan make:livewire pages::projects.index` creates `resources/views/pages/projects/⚡index.blade.php`.
   - Nested components go in `resources/views/components/<area>/⚡name.blade.php`.

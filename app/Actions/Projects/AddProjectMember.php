@@ -4,12 +4,15 @@ namespace App\Actions\Projects;
 
 use App\Models\Project;
 use App\Models\User;
+use App\Policies\Concerns\ProjectMembershipCache;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class AddProjectMember
 {
+    public function __construct(private ProjectMembershipCache $memberships) {}
+
     /**
      * Add a client or subcontractor to a project. Adding an existing member changes nothing.
      *
@@ -39,5 +42,6 @@ class AddProjectMember
         }
 
         $project->members()->syncWithoutDetaching([$member->getKey()]);
+        $this->memberships->forget();
     }
 }

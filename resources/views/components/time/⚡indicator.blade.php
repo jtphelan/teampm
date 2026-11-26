@@ -22,8 +22,9 @@ use Livewire\Component;
  * browser, and a Stop button.
  *
  * It holds no state: every render looks up the signed-in user's timer, so a persisted indicator never shows a timer
- * that isn't theirs. It re-syncs on timer-changed and when the browser tab becomes visible again. Stopping dispatches
- * timer-changed and time-logged {taskId}.
+ * that isn't theirs. It re-syncs on timer-changed and when the browser tab becomes visible again; when the timer was
+ * started or stopped in another tab meanwhile, it dispatches timer-changed so the flyout and the time page catch up.
+ * Stopping dispatches timer-changed and time-logged {taskId}.
  */
 new class extends Component
 {
@@ -31,6 +32,19 @@ new class extends Component
     public function refreshTimer(): void
     {
         unset($this->timer, $this->timerTask);
+    }
+
+    /**
+     * Re-sync when the browser tab becomes visible again, telling the other time components when the timer changed
+     * since this tab last showed it (the id it showed, or null for none).
+     */
+    public function resync(?int $shownTimerId): void
+    {
+        unset($this->timer, $this->timerTask);
+
+        if ($this->timer?->id !== $shownTimerId) {
+            $this->dispatch('timer-changed');
+        }
     }
 
     #[Computed]
@@ -86,7 +100,12 @@ new class extends Component
 };
 ?>
 
-<div @if ($this->canTrackTime) x-on:visibilitychange.document="document.visibilityState === 'visible' && $wire.$refresh()" @endif>
+<div
+    @if ($this->canTrackTime)
+        data-timer-id="{{ $this->timer?->id }}"
+        x-on:visibilitychange.document="document.visibilityState === 'visible' && $wire.resync($el.dataset.timerId ? Number($el.dataset.timerId) : null)"
+    @endif
+>
     @if ($this->canTrackTime)
         @php
             $timer = $this->timer;

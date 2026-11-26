@@ -13,3 +13,8 @@ Schedule::command('model:prune', ['--model' => [InboundEmail::class]])
     ->daily()
     ->onOneServer()
     ->withoutOverlapping();
+
+Schedule::command('time:stop-stale-timers')
+    ->hourly()
+    ->onOneServer()
+    ->withoutOverlapping();

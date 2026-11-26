@@ -92,6 +92,29 @@ class TimerIndicatorTest extends TestCase
         $component->dispatch('timer-changed')->assertSee('data-running', false);
     }
 
+    public function test_resyncing_after_the_timer_changed_in_another_tab_tells_the_other_time_components(): void
+    {
+        $subcontractor = User::factory()->subcontractor()->create();
+        $stoppedElsewhere = Timer::factory()->for($subcontractor)->create();
+        $component = Livewire::actingAs($subcontractor)->test('time.indicator')->assertSee('data-running', false);
+        $stoppedElsewhere->delete();
+
+        $component->call('resync', $stoppedElsewhere->id)
+            ->assertDispatched('timer-changed')
+            ->assertDontSee('data-running', false);
+    }
+
+    public function test_resyncing_an_unchanged_timer_tells_no_one(): void
+    {
+        $subcontractor = User::factory()->subcontractor()->create();
+        $timer = Timer::factory()->for($subcontractor)->create();
+
+        Livewire::actingAs($subcontractor)->test('time.indicator')
+            ->call('resync', $timer->id)
+            ->assertNotDispatched('timer-changed')
+            ->assertSee('data-running', false);
+    }
+
     public function test_renders_nothing_for_clients(): void
     {
         $client = $this->userOfType(UserType::Client);

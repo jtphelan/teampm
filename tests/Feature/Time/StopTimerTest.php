@@ -57,6 +57,8 @@ class StopTimerTest extends TestCase
             'zero seconds count as one minute' => [0, 1],
             'whole minutes stay as they are' => [45 * 60, 45],
             'a started minute rounds up' => [30 * 60 + 1, 31],
+            'twelve hours stay as they are' => [12 * 3600, 720],
+            'more than twelve hours count as twelve hours' => [12 * 3600 + 1, 720],
         ];
     }
 
@@ -114,6 +116,36 @@ class StopTimerTest extends TestCase
 
         $this->assertSame($task->project_id, $entry?->project_id);
         $this->assertSame(30, $entry->minutes);
+    }
+
+    public function test_a_timer_left_running_for_days_records_twelve_hours_ending_twelve_hours_after_it_started(): void
+    {
+        $this->travelTo('2026-11-24 09:00:00');
+        $subcontractor = User::factory()->subcontractor()->create();
+        Timer::factory()->for($subcontractor)->create(['started_at' => now()]);
+        $this->travelTo('2026-11-26 15:30:00');
+
+        $entry = app(StopTimer::class)->handle($subcontractor);
+
+        $this->assertNotNull($entry);
+        $entry->refresh();
+        $this->assertSame(720, $entry->minutes);
+        $this->assertSame('2026-11-24', $entry->spent_on->toDateString());
+        $this->assertSame('2026-11-24 09:00:00', $entry->started_at?->toDateTimeString());
+        $this->assertSame('2026-11-24 21:00:00', $entry->ended_at?->toDateTimeString());
+    }
+
+    public function test_keeps_a_timer_that_started_at_or_after_the_given_moment_running(): void
+    {
+        $this->travelTo('2026-11-26 10:00:00');
+        $subcontractor = User::factory()->subcontractor()->create();
+        $timer = Timer::factory()->for($subcontractor)->create(['started_at' => '2026-11-26 09:00:00']);
+
+        $entry = app(StopTimer::class)->handle($subcontractor, startedBefore: now()->subHour());
+
+        $this->assertNull($entry);
+        $this->assertModelExists($timer);
+        $this->assertSame(0, TimeEntry::query()->count());
     }
 
     public function test_returns_null_and_changes_nothing_when_no_timer_is_running(): void

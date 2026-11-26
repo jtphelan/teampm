@@ -5,6 +5,7 @@ namespace App\Actions\Projects;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
+use App\Policies\Concerns\ProjectMembershipCache;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -12,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class RemoveProjectMember
 {
+    public function __construct(private ProjectMembershipCache $memberships) {}
+
     /**
      * Remove a client or subcontractor from a project, and unassign them from every task in it, trashed ones included.
      * Removing a user who is not a member changes nothing.
@@ -37,5 +40,7 @@ class RemoveProjectMember
                 ->whereIn('task_id', Task::withTrashed()->where('project_id', $project->getKey())->select('id'))
                 ->delete();
         });
+
+        $this->memberships->forget();
     }
 }

@@ -10,6 +10,7 @@ use App\Models\TaskList;
 use App\Models\TimeEntry;
 use App\Models\Timer;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 use Tests\Feature\Actions\Concerns\InteractsWithActions;
 use Tests\Feature\Policies\Concerns\InteractsWithPolicies;
@@ -71,6 +72,37 @@ class StartTimerTest extends TestCase
         $this->assertTrue($timer->is($running));
         $this->assertSame('2026-11-26 10:00:00', $timer->refresh()->started_at->toDateTimeString());
         $this->assertSame(0, TimeEntry::query()->count());
+    }
+
+    public function test_a_start_that_loses_the_insert_race_retries_and_ends_with_one_timer_on_its_task(): void
+    {
+        $this->travelTo('2026-11-26 10:00:00');
+        $project = Project::factory()->create();
+        $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
+        $task = $this->taskIn($project);
+        $raced = false;
+        Timer::creating(function (Timer $timer) use (&$raced, $task): void {
+            if ($raced) {
+                return;
+            }
+
+            $raced = true;
+            DB::table('timers')->insert([
+                'user_id' => $timer->user_id,
+                'task_id' => $task->id,
+                'started_at' => now(),
+                'billable' => true,
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]);
+        });
+
+        $timer = app(StartTimer::class)->handle($subcontractor, $task);
+
+        $this->assertTrue($raced);
+        $running = Timer::query()->whereBelongsTo($subcontractor)->sole();
+        $this->assertSame($running->id, $timer->id);
+        $this->assertSame($task->id, $running->task_id);
     }
 
     public function test_admins_may_start_a_timer_on_any_task(): void

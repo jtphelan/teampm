@@ -32,7 +32,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Sub description, comments, files | yes | **never** | yes |
 | Unified comment feed | yes | no | no |
 | Status, priority, due date, tags, estimate | yes | yes | yes |
-| Logged time | all | **never** | own entries, plus task totals |
+| Logged time | all | **never** | own entries and own totals only |
 | Assignees shown | all | admins and clients | admins and subs |
 | Client people's names | yes | yes | masked as "Client" (company and project names are visible) |
 | Create tasks | yes | yes (starts hidden from subs) | yes (starts hidden from clients) |

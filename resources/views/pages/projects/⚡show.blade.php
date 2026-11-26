@@ -15,6 +15,8 @@ use App\Models\Tag;
 use App\Models\Task;
 use App\Models\TaskList;
 use App\Models\User;
+use Flux\Flux;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -31,17 +33,33 @@ use Livewire\Component;
  * Serves projects.show, projects.task-lists.show and projects.tasks.show. Scoped bindings already 404 a list or task
  * from another project; mount() re-checks that and authorizes all three, so hidden lists and tasks 404 too.
  *
- * The task list below is grouped by task list and filtered through the query string. Everything it shows is
- * viewer-dependent, so it lives in uncached computed properties; every action re-queries through visibleTo and
- * authorizes through the shared actions.
+ * The tasks show as a list grouped by task list, or as a board with one column per status (?view=board), both filtered
+ * through the query string. Everything they show is viewer-dependent, so it lives in uncached computed properties;
+ * every action re-queries through visibleTo and authorizes through the shared actions.
  */
 new class extends Component
 {
+    /**
+     * @var list<string>
+     */
+    private const array VIEWS = ['list', 'board'];
+
+    /**
+     * How many of the most recently completed tasks the board's Completed column shows.
+     */
+    private const int BOARD_COMPLETED_LIMIT = 25;
+
     public Project $project;
 
     public ?TaskList $taskList = null;
 
     public ?Task $task = null;
+
+    /**
+     * 'list' (tasks grouped by task list) or 'board' (one column per status). Anything else falls back to 'list'.
+     */
+    #[Url(except: 'list')]
+    public string $view = 'list';
 
     /**
      * Matches task titles only; descriptions are never searched.
@@ -113,6 +131,13 @@ new class extends Component
         $this->project = $project;
         $this->taskList = $taskList;
         $this->task = $task;
+
+        $this->ensureValidView();
+    }
+
+    public function updatedView(): void
+    {
+        $this->ensureValidView();
     }
 
     /**
@@ -155,34 +180,22 @@ new class extends Component
     #[Computed]
     public function tasks(): Collection
     {
-        $viewer = $this->viewer();
         $listIds = $this->lists->modelKeys();
 
         if ($listIds === []) {
             return new Collection;
         }
 
-        $tasks = $this->filteredTasks()
+        $tasks = $this->withRowDetails($this->filteredTasks())
             ->whereIn('task_list_id', $listIds)
             ->when($this->hidesCompleted(), fn (Builder $query) => $query->where(fn (Builder $query) => $query
                 ->where('status', '!=', TaskStatus::Completed)
                 ->orWhereIn('task_list_id', $this->expandedListIds())))
-            ->with([
-                'assignees' => fn ($assignees) => $assignees->orderBy('users.name'),
-                'tags' => fn ($tags) => $tags->orderBy('tags.name'),
-            ])
-            ->withCount([
-                'comments as visible_comments_count' => fn (Builder $comments) => $comments->visibleTo($viewer),
-                'attachments as visible_attachments_count' => fn (Builder $attachments) => $attachments->visibleTo($viewer),
-            ])
             ->orderBy('position')
             ->orderBy('id')
             ->get();
 
-        return $tasks->each(fn (Task $task) => $task->setRelation(
-            'assignees',
-            $task->assignees->filter(fn (User $assignee): bool => $viewer->canSee($assignee))->values(),
-        ));
+        return $this->withOnlyVisibleAssignees($tasks);
     }
 
     /**
@@ -217,6 +230,101 @@ new class extends Component
             ->pluck('aggregate', 'task_list_id')
             ->mapWithKeys(fn (mixed $count, mixed $listId): array => [(int) $listId => (int) $count])
             ->all();
+    }
+
+    #[Computed]
+    public function showsBoard(): bool
+    {
+        return $this->view === 'board';
+    }
+
+    /**
+     * The board: one column per status, with the cards shown, how many tasks matching the filters have that status, and
+     * what the viewer may drag. The Completed column shows only the most recently completed tasks. Cards are ordered by
+     * list, then due date (undated last), then position in the list; the board has no manual order.
+     *
+     * Dragging follows TaskPolicy: a card is draggable when the viewer may give it another status, and a column takes
+     * drops when the viewer may give some card its status. moveTaskOnBoard() still authorizes every move.
+     *
+     * @return list<array{status: TaskStatus, tasks: Collection<int, Task>, count: int, sortable: bool, draggable: list<int>}>
+     */
+    #[Computed]
+    public function boardColumns(): array
+    {
+        $lists = $this->lists->keyBy('id');
+        $listIds = $this->lists->modelKeys();
+
+        if ($listIds === []) {
+            return [];
+        }
+
+        $boardTasks = fn (): Builder => $this->filteredTasks(byStatus: false)->whereIn('task_list_id', $listIds);
+
+        $counts = $boardTasks()
+            ->toBase()
+            ->selectRaw('status, count(*) as aggregate')
+            ->groupBy('status')
+            ->pluck('aggregate', 'status');
+
+        $open = $this->withRowDetails($boardTasks())->where('status', '!=', TaskStatus::Completed)->get();
+
+        $recentlyCompleted = $this->withRowDetails($boardTasks())
+            ->where('status', TaskStatus::Completed)
+            ->orderByDesc('completed_at')
+            ->orderByDesc('id')
+            ->limit(self::BOARD_COMPLETED_LIMIT)
+            ->get();
+
+        $listOrder = array_flip($listIds);
+        $sortKey = fn (Task $task): array => [
+            $listOrder[$task->task_list_id] ?? PHP_INT_MAX,
+            $task->due_on?->toDateString() ?? '9999-12-31',
+            $task->position,
+            $task->id,
+        ];
+
+        $tasks = $this->withOnlyVisibleAssignees($open->concat($recentlyCompleted))
+            ->each(fn (Task $task) => $task->setRelation('taskList', $lists->get($task->task_list_id)))
+            ->sort(fn (Task $a, Task $b): int => $sortKey($a) <=> $sortKey($b))
+            ->values();
+
+        $movableTo = $tasks->mapWithKeys(fn (Task $task): array => [$task->id => Gate::allows('updateField', [$task, 'status'])
+            ? array_values(array_filter(TaskStatus::cases(), fn (TaskStatus $to): bool => Gate::allows('updateStatus', [$task, $to])))
+            : []]);
+
+        return array_map(function (TaskStatus $status) use ($tasks, $counts, $movableTo): array {
+            $columnTasks = $tasks->filter(fn (Task $task): bool => $task->status === $status)->values();
+            $draggable = $columnTasks
+                ->filter(fn (Task $task): bool => collect($movableTo[$task->id])->contains(fn (TaskStatus $to): bool => $to !== $status))
+                ->modelKeys();
+
+            return [
+                'status' => $status,
+                'tasks' => $columnTasks,
+                'count' => (int) ($counts[$status->value] ?? 0),
+                'sortable' => $draggable !== [] || $movableTo->contains(fn (array $statuses): bool => in_array($status, $statuses, true)),
+                'draggable' => array_values($draggable),
+            ];
+        }, TaskStatus::cases());
+    }
+
+    /**
+     * The list view of every completed task matching the board's other filters, for the Completed column's link.
+     */
+    #[Computed]
+    public function completedListUrl(): string
+    {
+        $query = [
+            ...array_filter(
+                ['search' => trim($this->search), 'assignee' => $this->assignee, 'priority' => $this->priority, 'tag' => $this->tag],
+                fn (string $value): bool => $value !== '',
+            ),
+            'status' => TaskStatus::Completed->value,
+        ];
+
+        return $this->taskList === null
+            ? route('projects.show', [$this->project, ...$query])
+            : route('projects.task-lists.show', [$this->project, $this->taskList, ...$query]);
     }
 
     /**
@@ -257,12 +365,13 @@ new class extends Component
     }
 
     /**
-     * Whether any filter narrows the tasks shown (the incomplete-only toggle aside).
+     * Whether any filter narrows the tasks shown (the incomplete-only toggle aside, and the status filter on the board,
+     * whose columns are the statuses).
      */
     #[Computed]
     public function isFiltered(): bool
     {
-        return trim($this->search) !== '' || $this->assignee !== '' || $this->status !== ''
+        return trim($this->search) !== '' || $this->assignee !== '' || ($this->status !== '' && ! $this->showsBoard)
             || $this->priority !== '' || $this->tag !== '';
     }
 
@@ -335,6 +444,30 @@ new class extends Component
     }
 
     /**
+     * wire:sort handler for board cards: gives the task the status of the column it was dropped into through UpdateTask,
+     * which authorizes the change. The board has no manual order, so the drop position is ignored. A move the viewer may
+     * not make (a client's, a subcontractor's into or out of Completed, or a forged call) changes nothing: the re-render
+     * puts the card back and a toast says why.
+     */
+    public function moveTaskOnBoard(int|string $taskId, int|string $position, string $status): void
+    {
+        $task = $this->visibleTask((int) $taskId);
+
+        try {
+            app(UpdateTask::class)->handle($this->viewer(), $task, ['status' => $status]);
+        } catch (AuthorizationException) {
+            $to = TaskStatus::tryFrom($status);
+
+            Flux::toast(
+                variant: 'danger',
+                text: $to === null
+                    ? __('You can’t move this task there.')
+                    : __('You can’t move this task to :status.', ['status' => $to->label()]),
+            );
+        }
+    }
+
+    /**
      * wire:sort handler for the lists themselves (admins only).
      */
     public function sortList(int|string $listId, int|string $position): void
@@ -401,12 +534,20 @@ new class extends Component
         return $this->view()->title($this->project->name);
     }
 
+    private function ensureValidView(): void
+    {
+        if (! in_array($this->view, self::VIEWS, true)) {
+            $this->view = 'list';
+        }
+    }
+
     /**
-     * The viewer's tasks in this project matching the filters, before completed tasks are tucked away.
+     * The viewer's tasks in this project matching the filters, before completed tasks are tucked away. The board leaves
+     * the status filter out, because its columns are the statuses.
      *
      * @return Builder<Task>
      */
-    private function filteredTasks(): Builder
+    private function filteredTasks(bool $byStatus = true): Builder
     {
         $viewer = $this->viewer();
         $search = trim($this->search);
@@ -418,7 +559,7 @@ new class extends Component
             ->where('project_id', $this->project->id)
             ->visibleTo($viewer)
             ->when($search !== '', fn (Builder $query) => $query->whereContains('title', $search))
-            ->when($status !== null, fn (Builder $query) => $query->where('status', $status))
+            ->when($byStatus && $status !== null, fn (Builder $query) => $query->where('status', $status))
             ->when($priority !== null, fn (Builder $query) => $query->where('priority', $priority))
             ->when($tagId !== null, fn (Builder $query) => $query->whereHas('tags', fn (Builder $tags) => $tags->whereKey($tagId)))
             ->when($this->assignee === 'me', fn (Builder $query) => $query->whereHas(
@@ -433,6 +574,43 @@ new class extends Component
                     array_map(fn (UserType $type): string => $type->value, $viewer->type->visibleUserTypes()),
                 ),
             ));
+    }
+
+    /**
+     * Load what a task row or board card shows: assignees, tags, and the comment and file counts the viewer may see.
+     *
+     * @param  Builder<Task>  $query
+     * @return Builder<Task>
+     */
+    private function withRowDetails(Builder $query): Builder
+    {
+        $viewer = $this->viewer();
+
+        return $query
+            ->with([
+                'assignees' => fn ($assignees) => $assignees->orderBy('users.name'),
+                'tags' => fn ($tags) => $tags->orderBy('tags.name'),
+            ])
+            ->withCount([
+                'comments as visible_comments_count' => fn (Builder $comments) => $comments->visibleTo($viewer),
+                'attachments as visible_attachments_count' => fn (Builder $attachments) => $attachments->visibleTo($viewer),
+            ]);
+    }
+
+    /**
+     * Limit each task's loaded assignees to the people the viewer may see.
+     *
+     * @param  Collection<int, Task>  $tasks
+     * @return Collection<int, Task>
+     */
+    private function withOnlyVisibleAssignees(Collection $tasks): Collection
+    {
+        $viewer = $this->viewer();
+
+        return $tasks->each(fn (Task $task) => $task->setRelation(
+            'assignees',
+            $task->assignees->filter(fn (User $assignee): bool => $viewer->canSee($assignee))->values(),
+        ));
     }
 
     private function statusFilter(): ?TaskStatus
@@ -528,6 +706,7 @@ new class extends Component
     @php
         $viewer = auth()->user();
         $canManage = $this->canManage;
+        $showsBoard = $this->showsBoard;
     @endphp
 
     <div class="flex flex-wrap items-start justify-between gap-4">
@@ -543,6 +722,11 @@ new class extends Component
             @if ($taskList)
                 <flux:button size="sm" variant="ghost" icon="arrow-left" :href="route('projects.show', $project)" wire:navigate>{{ __('All lists') }}</flux:button>
             @endif
+
+            <flux:radio.group wire:model.live="view" variant="segmented" size="sm" :aria-label="__('View')" data-test="view-toggle">
+                <flux:radio value="list" icon="list-bullet" :label="__('List')" />
+                <flux:radio value="board" icon="view-columns" :label="__('Board')" />
+            </flux:radio.group>
 
             @if ($canManage)
                 <flux:button size="sm" icon="cog-6-tooth" :href="route('projects.settings', $project)" wire:navigate>{{ __('Settings') }}</flux:button>
@@ -571,12 +755,14 @@ new class extends Component
             <flux:select.option value="unassigned">{{ __('Unassigned') }}</flux:select.option>
         </flux:select>
 
-        <flux:select wire:model.live="status" size="sm" :aria-label="__('Status')" class="w-full sm:w-40">
-            <flux:select.option value="">{{ __('Any status') }}</flux:select.option>
-            @foreach (App\Enums\TaskStatus::cases() as $statusOption)
-                <flux:select.option :value="$statusOption->value" wire:key="status-{{ $statusOption->value }}">{{ $statusOption->label() }}</flux:select.option>
-            @endforeach
-        </flux:select>
+        @unless ($showsBoard)
+            <flux:select wire:model.live="status" size="sm" :aria-label="__('Status')" class="w-full sm:w-40">
+                <flux:select.option value="">{{ __('Any status') }}</flux:select.option>
+                @foreach (App\Enums\TaskStatus::cases() as $statusOption)
+                    <flux:select.option :value="$statusOption->value" wire:key="status-{{ $statusOption->value }}">{{ $statusOption->label() }}</flux:select.option>
+                @endforeach
+            </flux:select>
+        @endunless
 
         <flux:select wire:model.live="priority" size="sm" :aria-label="__('Priority')" class="w-full sm:w-40">
             <flux:select.option value="">{{ __('Any priority') }}</flux:select.option>
@@ -594,9 +780,11 @@ new class extends Component
             </flux:select>
         @endif
 
-        <flux:switch wire:model.live="incompleteOnly" :label="__('Incomplete only')" align="left" />
+        @unless ($showsBoard)
+            <flux:switch wire:model.live="incompleteOnly" :label="__('Incomplete only')" align="left" />
+        @endunless
 
-        @if ($this->isFiltered || ! $incompleteOnly)
+        @if ($this->isFiltered || (! $incompleteOnly && ! $showsBoard))
             <flux:button size="sm" variant="ghost" icon="x-mark" wire:click="clearFilters">{{ __('Clear filters') }}</flux:button>
         @endif
     </div>
@@ -610,6 +798,77 @@ new class extends Component
                 <flux:button class="mt-4" size="sm" variant="primary" icon="plus" wire:click="startCreatingList">{{ __('Add task list') }}</flux:button>
             @endif
         </div>
+    @elseif ($showsBoard)
+        @php
+            // Drags start only from the handles; without this, a column that was empty on page load drags by the whole card.
+            $boardSortConfig = "{ handle: '[data-board-handle]' }";
+        @endphp
+
+        <flux:kanban class="overflow-x-auto pb-2 *:min-w-64 *:flex-1" data-test="task-board">
+            @foreach ($this->boardColumns as $column)
+                @php
+                    $columnStatus = $column['status'];
+                    $isSortable = $column['sortable'];
+                    $hasMoreCompleted = $columnStatus === App\Enums\TaskStatus::Completed && $column['count'] > $column['tasks']->count();
+                @endphp
+
+                <flux:kanban.column class="h-full w-full! max-w-none!" wire:key="board-column-{{ $columnStatus->value }}" data-board-column="{{ $columnStatus->value }}">
+                    <flux:kanban.column.header>
+                        <flux:heading>{{ $columnStatus->label() }}</flux:heading>
+
+                        <flux:badge size="sm" :title="trans_choice(':count task|:count tasks', $column['count'], ['count' => $column['count']])"><span data-test="board-count-{{ $columnStatus->value }}">{{ $column['count'] }}</span></flux:badge>
+                    </flux:kanban.column.header>
+
+                    <div class="relative">
+                        <flux:kanban.column.cards
+                            :wire:sort="$isSortable ? 'moveTaskOnBoard' : null"
+                            :wire:sort:group="$isSortable ? 'board' : null"
+                            :wire:sort:group-id="$isSortable ? $columnStatus->value : null"
+                            :wire:sort:config="$isSortable ? $boardSortConfig : null"
+                            class="min-h-16"
+                            data-test="board-cards-{{ $columnStatus->value }}"
+                        >
+                            @foreach ($column['tasks'] as $boardTask)
+                                @php
+                                    $isDraggable = in_array($boardTask->id, $column['draggable'], true);
+                                @endphp
+
+                                <x-projects.board-card
+                                    :task="$boardTask"
+                                    :project="$project"
+                                    :viewer="$viewer"
+                                    :draggable="$isDraggable"
+                                    :show-list="$taskList === null"
+                                    :can-manage="$canManage"
+                                    wire:key="board-task-{{ $boardTask->id }}"
+                                    :wire:sort:item="$isDraggable ? $boardTask->id : null"
+                                />
+                            @endforeach
+                        </flux:kanban.column.cards>
+
+                        @if ($column['tasks']->isEmpty())
+                            <div class="pointer-events-none absolute inset-0 grid place-items-center px-2 pb-2">
+                                <flux:text size="sm">{{ $this->isFiltered ? __('No tasks match these filters.') : __('No tasks.') }}</flux:text>
+                            </div>
+                        @endif
+                    </div>
+
+                    @if ($hasMoreCompleted)
+                        <flux:kanban.column.footer>
+                            <flux:button
+                                variant="subtle"
+                                size="sm"
+                                icon="check-circle"
+                                align="start"
+                                :href="$this->completedListUrl"
+                                wire:navigate
+                                data-test="show-all-completed"
+                            >{{ trans_choice('Show all :count completed task|Show all :count completed tasks', $column['count'], ['count' => $column['count']]) }}</flux:button>
+                        </flux:kanban.column.footer>
+                    @endif
+                </flux:kanban.column>
+            @endforeach
+        </flux:kanban>
     @else
         <div
             class="space-y-8"

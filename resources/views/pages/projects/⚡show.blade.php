@@ -315,6 +315,9 @@ new class extends Component
     /**
      * wire:sort handler for task rows, within a list or between lists. The position counts only the rows on screen,
      * so it is translated to a position among all of the list's tasks before MoveTask (admins only) runs.
+     *
+     * Translating the position reads the lists and tasks before the move, so those memoized computed properties are
+     * cleared afterwards; otherwise this request would re-render the rows (and list counts) from before the move.
      */
     public function sortTask(int|string $taskId, int|string $position, int|string $listId): void
     {
@@ -327,6 +330,8 @@ new class extends Component
             $toList,
             $this->positionAmongAllTasks($task, $toList, (int) $position),
         );
+
+        unset($this->lists, $this->tasks, $this->tasksByList);
     }
 
     /**

@@ -364,6 +364,26 @@ class ProjectTaskListTest extends TestCase
         );
     }
 
+    public function test_a_dragged_task_is_re_rendered_in_its_new_list_and_position(): void
+    {
+        $project = Project::factory()->create();
+        $from = TaskList::factory()->for($project)->create(['position' => 0]);
+        $to = TaskList::factory()->for($project)->create(['position' => 1]);
+        $moving = Task::factory()->for($from)->create(['title' => 'Moving']);
+        Task::factory()->for($to)->create(['title' => 'First', 'position' => 0]);
+        Task::factory()->for($to)->create(['title' => 'Last', 'position' => 1]);
+
+        $this->listPage(User::factory()->admin()->create(), $project)
+            ->call('sortTask', $moving->id, 1, $to->id)
+            ->assertSeeHtmlInOrder([
+                'data-test="task-rows-'.$from->id.'"',
+                'data-test="task-rows-'.$to->id.'"',
+                'First',
+                'Moving',
+                'Last',
+            ]);
+    }
+
     public function test_a_task_dropped_on_top_goes_before_the_first_row_on_screen_and_into_an_empty_list_last(): void
     {
         $project = Project::factory()->create();

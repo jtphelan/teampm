@@ -20,6 +20,7 @@ class InvitationNotificationTest extends TestCase
 
     public function test_the_email_links_to_the_invitation_without_mentioning_any_project(): void
     {
+        $this->freezeTime();
         Notification::fake([InvitationNotification::class]);
         $admin = User::factory()->admin()->create(['name' => 'Avery Admin']);
         $project = Project::factory()->create(['name' => 'Confidential Rebrand', 'description' => 'Secret launch plan']);
@@ -34,6 +35,7 @@ class InvitationNotificationTest extends TestCase
             $this->assertSame("You're invited to ".config('app.name'), $mail->subject);
             $this->assertSame(route('invitations.accept', $notification->token), $mail->actionUrl);
             $this->assertStringContainsString('Avery Admin', $html);
+            $this->assertStringContainsString('This invitation expires on '.now()->addDays(7)->format('M j, Y').'.', $html);
             $this->assertStringNotContainsString($project->name, $html);
             $this->assertStringNotContainsString('Secret launch plan', $html);
 

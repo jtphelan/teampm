@@ -69,7 +69,7 @@ class InvitationNotification extends Notification implements ShouldQueue
             ->greeting(__('Hello!'))
             ->line(__(':inviter has invited you to join :app.', ['inviter' => $this->inviterName, 'app' => $appName]))
             ->action(__('Accept invitation'), route('invitations.accept', $this->token))
-            ->line(__('This invitation expires :when.', ['when' => $this->expiresAt->diffForHumans()]))
+            ->line(__('This invitation expires on :date.', ['date' => $this->expiresAt->format('M j, Y')]))
             ->line(__('If you weren’t expecting this invitation, you can ignore this email.'))
             ->withSymfonyMessage(function (Email $message): void {
                 $message->getHeaders()->addTextHeader('Auto-Submitted', 'auto-generated');

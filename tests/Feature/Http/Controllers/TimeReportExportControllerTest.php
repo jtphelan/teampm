@@ -22,7 +22,8 @@ class TimeReportExportControllerTest extends TestCase
     {
         $this->actingAs(User::factory()->admin()->create())
             ->get(route('reports.time.export'))
-            ->assertStatus(501);
+            ->assertOk()
+            ->assertDownload();
     }
 
     /**

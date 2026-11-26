@@ -49,6 +49,38 @@ class PeoplePageTest extends TestCase
             ->assertDontSee('accepted@example.com');
     }
 
+    public function test_small_screens_pick_the_tab_from_a_select_with_every_tab_and_its_count(): void
+    {
+        $admin = User::factory()->admin()->create();
+        User::factory()->client()->create();
+        Invitation::factory()->count(2)->create(['invited_by_id' => $admin->id]);
+
+        Livewire::actingAs($admin)
+            ->test('pages::admin.people')
+            ->assertSeeHtml('data-test="people-tab-select"')
+            ->assertSeeHtmlInOrder(['data-test="people-tab-select"', 'wire:model.live="tab"', 'data-test="people-tabs"', 'wire:model.live="tab"'])
+            ->assertSeeInOrder([
+                __('Admins').' (1)',
+                __('Clients').' (1)',
+                __('Subcontractors').' (0)',
+                __('Pending invitations').' (2)',
+            ]);
+    }
+
+    public function test_pending_invitations_show_their_expiry_as_a_date_in_the_admins_timezone(): void
+    {
+        $this->travelTo('2026-11-26 03:00:00');
+        Invitation::factory()->create(['email' => 'pending@example.com', 'expires_at' => '2026-12-03 03:00:00']);
+        $admin = User::factory()->admin()->create(['timezone' => 'America/Chicago']);
+
+        Livewire::actingAs($admin)
+            ->test('pages::admin.people')
+            ->set('tab', 'invitations')
+            ->assertSeeInOrder(['pending@example.com', 'Dec 2, 2026'])
+            ->assertSeeHtml('datetime="2026-12-03T03:00:00+00:00"')
+            ->assertDontSee('from now');
+    }
+
     public function test_search_matches_names_and_emails(): void
     {
         User::factory()->client()->create(['name' => 'Casey Client', 'email' => 'casey@acme.test']);

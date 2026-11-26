@@ -24,7 +24,6 @@ yarn-error.log
 /.zed
 /.agents
 /.amp
-/.claude
 /.codex
 /.cursor
 /.factory
@@ -32,9 +31,9 @@ yarn-error.log
 /.junie
 /.kiro
 /.pi
-/.mcp.json
-/AGENTS.md
-/CLAUDE.md
-/boost.json
 /opencode.json
 /opencode.jsonc
+/.claude/*
+!/.claude/skills/
+/.claude/settings.local.json
+.DS_Store

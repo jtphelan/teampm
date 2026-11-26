@@ -52,6 +52,17 @@
             "npm install",
             "npm run build"
         ],
+        "worktree:setup": [
+            "Composer\\Config::disableProcessTimeout",
+            "@php -r \"\\$main = dirname(trim((string) shell_exec('git rev-parse --path-format=absolute --git-common-dir'))); if (! file_exists('auth.json') && file_exists(\\$main.'/auth.json')) { copy(\\$main.'/auth.json', 'auth.json'); }\"",
+            "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
+            "composer install --no-interaction",
+            "@php artisan key:generate --ansi",
+            "@php -r \"file_exists('database/database.sqlite') || touch('database/database.sqlite');\"",
+            "@php artisan migrate:fresh --seed --force",
+            "npm ci",
+            "npm run build"
+        ],
         "dev": [
             "Composer\\Config::disableProcessTimeout",
             "@php artisan dev"
@@ -67,7 +78,7 @@
             "@test"
         ],
         "types:check": [
-            "phpstan analyse"
+            "phpstan analyse --memory-limit=1G"
         ],
         "test": [
             "@php artisan config:clear --ansi",

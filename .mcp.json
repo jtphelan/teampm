@@ -1,0 +1,20 @@
+{
+    "mcpServers": {
+        "laravel-boost": {
+            "command": "ddev",
+            "args": [
+                "exec",
+                "php",
+                "artisan",
+                "boost:mcp"
+            ]
+        },
+        "chrome-devtools": {
+            "command": "npx",
+            "args": [
+                "chrome-devtools-mcp@latest",
+                "--user-data-dir=${HOME}/.chrome-mcp/teampm"
+            ]
+        }
+    }
+}

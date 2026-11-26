@@ -14,6 +14,10 @@ composer_version: "2"
 web_environment: []
 nodejs_version: "24"
 corepack_enable: false
+web_extra_daemons:
+    - name: queue
+      command: "php artisan queue:listen --tries=1 --timeout=0"
+      directory: /var/www/html
 
 # Key features of DDEV's config.yaml:
 

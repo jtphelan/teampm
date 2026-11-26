@@ -117,32 +117,34 @@ new class extends Component
                 <flux:button variant="ghost" size="sm" square icon="clock" :href="route('time.index')" wire:navigate :aria-label="__('Time')" data-test="timer-indicator" />
             </flux:tooltip>
         @else
-            <div
-                class="flex max-w-72 items-center gap-2 rounded-full border border-zinc-200 bg-white py-0.5 ps-3 pe-0.5 text-sm shadow-xs dark:border-zinc-600 dark:bg-zinc-700"
-                data-test="timer-indicator"
-                data-running
-                wire:key="timer-indicator-{{ $timer->id }}"
-            >
-                <span class="relative flex size-2 shrink-0" aria-hidden="true">
-                    <span class="absolute inline-flex size-full animate-ping rounded-full bg-red-400 opacity-75 motion-reduce:hidden"></span>
-                    <span class="relative inline-flex size-2 rounded-full bg-red-500"></span>
-                </span>
+            <flux:tooltip :content="__('Timers stop automatically after 12 hours.')" position="bottom">
+                <div
+                    class="flex max-w-72 items-center gap-2 rounded-full border border-zinc-200 bg-white py-0.5 ps-3 pe-0.5 text-sm shadow-xs dark:border-zinc-600 dark:bg-zinc-700"
+                    data-test="timer-indicator"
+                    data-running
+                    wire:key="timer-indicator-{{ $timer->id }}"
+                >
+                    <span class="relative flex size-2 shrink-0" aria-hidden="true">
+                        <span class="absolute inline-flex size-full animate-ping rounded-full bg-red-400 opacity-75 motion-reduce:hidden"></span>
+                        <span class="relative inline-flex size-2 rounded-full bg-red-500"></span>
+                    </span>
 
-                @if ($task !== null)
-                    <a
-                        href="{{ route('projects.tasks.show', [$task->project, $task]) }}"
-                        data-task-link="{{ $task->id }}"
-                        class="hidden min-w-0 truncate font-medium text-zinc-800 hover:underline sm:block dark:text-white"
-                        title="{{ $task->title }}"
-                    >{{ $task->title }}</a>
-                @else
-                    <span class="hidden min-w-0 truncate font-medium text-zinc-800 sm:block dark:text-white">{{ __('Timer running') }}</span>
-                @endif
+                    @if ($task !== null)
+                        <a
+                            href="{{ route('projects.tasks.show', [$task->project, $task]) }}"
+                            data-task-link="{{ $task->id }}"
+                            class="hidden min-w-0 truncate font-medium text-zinc-800 hover:underline sm:block dark:text-white"
+                            title="{{ $task->title }}"
+                        >{{ $task->title }}</a>
+                    @else
+                        <span class="hidden min-w-0 truncate font-medium text-zinc-800 sm:block dark:text-white">{{ __('Timer running') }}</span>
+                    @endif
 
-                <x-time.elapsed :started-at="$timer->started_at" class="shrink-0 text-zinc-500 dark:text-zinc-300" wire:key="timer-indicator-elapsed-{{ $timer->id }}" />
+                    <x-time.elapsed :started-at="$timer->started_at" class="shrink-0 text-zinc-500 dark:text-zinc-300" wire:key="timer-indicator-elapsed-{{ $timer->id }}" />
 
-                <flux:button size="xs" variant="ghost" icon="stop" wire:click="stop" class="shrink-0 rounded-full!" :aria-label="__('Stop timer')" data-test="indicator-stop-timer">{{ __('Stop') }}</flux:button>
-            </div>
+                    <flux:button size="xs" variant="ghost" icon="stop" wire:click="stop" class="shrink-0 rounded-full!" :aria-label="__('Stop timer')" data-test="indicator-stop-timer">{{ __('Stop') }}</flux:button>
+                </div>
+            </flux:tooltip>
         @endif
     @endif
 </div>

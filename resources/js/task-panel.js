@@ -11,6 +11,9 @@
  *   project closes the flyout.
  * - livewire:navigating closes the dialog synchronously, so a wire:navigate page change never caches it open.
  * - When the page loads (or is restored from Livewire's back-button cache) on a task URL, the dialog opens.
+ * - Escape while a dropdown, popover or command menu inside the flyout is open closes only that popover. Flux's
+ *   popovers are manual popovers that close themselves on Escape without cancelling the keydown, so the dialog would
+ *   otherwise take the same keypress as a close request and close the whole flyout. A second Escape closes it.
  *
  * Entries the panel pushes carry { taskPanel: { taskId, depth } } and deliberately no `alpine` key, so Livewire's
  * navigate popstate handler leaves them alone. `depth` counts the panel entries stacked above the page's own entry.
@@ -56,6 +59,7 @@ document.addEventListener('alpine:init', () => {
             this.listen(window, 'popstate', () => this.handlePopState())
             this.listen(document, 'livewire:navigating', () => this.handleNavigating())
             this.listen(window, 'task-deleted', (event) => this.handleTaskDeleted(event))
+            this.listen(document, 'keydown', (event) => this.handleEscape(event), { capture: true })
 
             let dialog = this.dialog()
 
@@ -71,10 +75,10 @@ document.addEventListener('alpine:init', () => {
             this.offs = []
         },
 
-        listen(target, name, handler) {
-            target.addEventListener(name, handler)
+        listen(target, name, handler, options = {}) {
+            target.addEventListener(name, handler, options)
 
-            this.offs.push(() => target.removeEventListener(name, handler))
+            this.offs.push(() => target.removeEventListener(name, handler, options))
         },
 
         handleClick(event) {
@@ -93,6 +97,14 @@ document.addEventListener('alpine:init', () => {
             event.preventDefault()
 
             this.openTask(taskId, link.href)
+        },
+
+        handleEscape(event) {
+            if (event.key !== 'Escape' || event.defaultPrevented) return
+            if (!this.isOpen() || !this.hasOpenPopover()) return
+
+            // Cancelling the keydown stops the dialog's close request; the popover still closes itself.
+            event.preventDefault()
         },
 
         handleOpenLinkRequest(event) {
@@ -200,6 +212,15 @@ document.addEventListener('alpine:init', () => {
 
         isOpen() {
             return !!this.dialog()?.open
+        },
+
+        hasOpenPopover() {
+            try {
+                return !!this.dialog()?.querySelector(':popover-open:not([data-flux-tooltip-content])')
+            } catch {
+                // This browser doesn't support :popover-open.
+                return false
+            }
         },
 
         show() {

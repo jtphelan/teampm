@@ -343,12 +343,24 @@ new #[Title('People')] class extends Component
         </flux:button>
     </div>
 
-    <flux:tabs wire:model.live="tab" scrollable scrollable:scrollbar="hide">
-        <flux:tab name="admin">{{ __('Admins') }} <flux:badge size="sm" class="ms-1">{{ $this->tabCounts['admin'] }}</flux:badge></flux:tab>
-        <flux:tab name="client">{{ __('Clients') }} <flux:badge size="sm" class="ms-1">{{ $this->tabCounts['client'] }}</flux:badge></flux:tab>
-        <flux:tab name="subcontractor">{{ __('Subcontractors') }} <flux:badge size="sm" class="ms-1">{{ $this->tabCounts['subcontractor'] }}</flux:badge></flux:tab>
-        <flux:tab name="invitations">{{ __('Pending invitations') }} <flux:badge size="sm" class="ms-1">{{ $this->tabCounts['invitations'] }}</flux:badge></flux:tab>
-    </flux:tabs>
+    {{-- The four tabs don't fit a phone, so small screens pick the tab from a select bound to the same state. --}}
+    <div class="sm:hidden" data-test="people-tab-select">
+        <flux:select wire:model.live="tab" :aria-label="__('People to show')">
+            <flux:select.option value="admin">{{ __('Admins') }} ({{ $this->tabCounts['admin'] }})</flux:select.option>
+            <flux:select.option value="client">{{ __('Clients') }} ({{ $this->tabCounts['client'] }})</flux:select.option>
+            <flux:select.option value="subcontractor">{{ __('Subcontractors') }} ({{ $this->tabCounts['subcontractor'] }})</flux:select.option>
+            <flux:select.option value="invitations">{{ __('Pending invitations') }} ({{ $this->tabCounts['invitations'] }})</flux:select.option>
+        </flux:select>
+    </div>
+
+    <div class="max-sm:hidden" data-test="people-tabs">
+        <flux:tabs wire:model.live="tab" scrollable scrollable:scrollbar="hide" scrollable:fade>
+            <flux:tab name="admin">{{ __('Admins') }} <flux:badge size="sm" class="ms-1">{{ $this->tabCounts['admin'] }}</flux:badge></flux:tab>
+            <flux:tab name="client">{{ __('Clients') }} <flux:badge size="sm" class="ms-1">{{ $this->tabCounts['client'] }}</flux:badge></flux:tab>
+            <flux:tab name="subcontractor">{{ __('Subcontractors') }} <flux:badge size="sm" class="ms-1">{{ $this->tabCounts['subcontractor'] }}</flux:badge></flux:tab>
+            <flux:tab name="invitations">{{ __('Pending invitations') }} <flux:badge size="sm" class="ms-1">{{ $this->tabCounts['invitations'] }}</flux:badge></flux:tab>
+        </flux:tabs>
+    </div>
 
     <flux:input
         wire:model.live.debounce.300ms="search"
@@ -380,7 +392,7 @@ new #[Title('People')] class extends Component
                             @if ($invitation->isExpired())
                                 <flux:badge size="sm" color="red">{{ __('Expired') }}</flux:badge>
                             @else
-                                {{ $invitation->expires_at->diffForHumans() }}
+                                <time datetime="{{ $invitation->expires_at->toIso8601String() }}" data-test="invitation-expires">{{ $invitation->expires_at->setTimezone(auth()->user()->timezone)->format('M j, Y') }}</time>
                             @endif
                         </flux:table.cell>
                         <flux:table.cell align="end">

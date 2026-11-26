@@ -87,18 +87,44 @@ class CompaniesPageTest extends TestCase
         $this->assertSame('Acme Inc', $company->fresh()?->name);
     }
 
-    public function test_admin_archives_and_restores_a_company(): void
+    public function test_admin_archives_a_company_after_confirming_and_restores_it(): void
     {
-        $company = Company::factory()->create();
+        $company = Company::factory()->create(['name' => 'Acme Corp']);
 
         $page = Livewire::actingAs(User::factory()->admin()->create())
             ->test('pages::admin.companies')
-            ->call('archive', $company->id);
+            ->call('confirmArchive', $company->id)
+            ->assertSee(__('Archive :name?', ['name' => 'Acme Corp']));
+
+        $this->assertFalse($company->fresh()?->isArchived());
+
+        $page->call('archive')->assertSet('archivingCompanyId', null);
 
         $this->assertTrue($company->fresh()?->isArchived());
 
         $page->call('unarchive', $company->id);
 
         $this->assertFalse($company->fresh()?->isArchived());
+    }
+
+    public function test_archiving_without_the_confirmation_step_is_a_404(): void
+    {
+        $company = Company::factory()->create();
+
+        Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.companies')
+            ->call('archive')
+            ->assertNotFound();
+
+        $this->assertFalse($company->fresh()?->isArchived());
+    }
+
+    public function test_the_archive_confirmation_refuses_a_missing_company_with_404(): void
+    {
+        Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.companies')
+            ->call('confirmArchive', 999)
+            ->assertNotFound()
+            ->assertSet('archivingCompanyId', null);
     }
 }

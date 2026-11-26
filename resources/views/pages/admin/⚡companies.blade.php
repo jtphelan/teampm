@@ -29,6 +29,9 @@ new #[Title('Companies')] class extends Component
 
     public string $name = '';
 
+    #[Locked]
+    public ?int $archivingCompanyId = null;
+
     public function mount(): void
     {
         Gate::authorize('viewAny', Company::class);
@@ -90,9 +93,28 @@ new #[Title('Companies')] class extends Component
         $this->modal('company-form')->close();
     }
 
-    public function archive(int $companyId, ArchiveCompany $archiveCompany): void
+    #[Computed]
+    public function archivingCompany(): ?Company
     {
-        $archiveCompany->handle(Auth::user(), Company::query()->findOrFail($companyId));
+        return $this->archivingCompanyId === null ? null : Company::query()->find($this->archivingCompanyId);
+    }
+
+    public function confirmArchive(int $companyId): void
+    {
+        $company = Company::query()->findOrFail($companyId);
+        Gate::authorize('update', $company);
+
+        $this->archivingCompanyId = $company->id;
+
+        $this->modal('confirm-archive')->show();
+    }
+
+    public function archive(ArchiveCompany $archiveCompany): void
+    {
+        $archiveCompany->handle(Auth::user(), Company::query()->findOrFail($this->archivingCompanyId));
+
+        $this->archivingCompanyId = null;
+        $this->modal('confirm-archive')->close();
 
         Flux::toast(text: __('Company archived.'));
     }
@@ -158,7 +180,7 @@ new #[Title('Companies')] class extends Component
                                 @if ($company->isArchived())
                                     <flux:menu.item icon="arrow-uturn-left" wire:click="unarchive({{ $company->id }})">{{ __('Restore') }}</flux:menu.item>
                                 @else
-                                    <flux:menu.item icon="archive-box" wire:click="archive({{ $company->id }})">{{ __('Archive') }}</flux:menu.item>
+                                    <flux:menu.item icon="archive-box" wire:click="confirmArchive({{ $company->id }})">{{ __('Archive') }}</flux:menu.item>
                                 @endif
                             </flux:menu>
                         </flux:dropdown>
@@ -190,5 +212,26 @@ new #[Title('Companies')] class extends Component
                 <flux:button type="submit" variant="primary" data-test="save-company-button">{{ __('Save') }}</flux:button>
             </div>
         </form>
+    </flux:modal>
+
+    <flux:modal name="confirm-archive" class="md:w-96">
+        <div class="space-y-6">
+            <div>
+                <flux:heading size="lg">
+                    {{ $this->archivingCompany ? __('Archive :name?', ['name' => $this->archivingCompany->name]) : __('Archive company?') }}
+                </flux:heading>
+                <flux:text class="mt-2">{{ __('It won’t be offered for new clients any more. Its people and projects stay as they are, and you can restore it later.') }}</flux:text>
+            </div>
+
+            <div class="flex gap-2">
+                <flux:spacer />
+
+                <flux:modal.close>
+                    <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+
+                <flux:button variant="danger" wire:click="archive" data-test="confirm-archive-button">{{ __('Archive') }}</flux:button>
+            </div>
+        </div>
     </flux:modal>
 </div>

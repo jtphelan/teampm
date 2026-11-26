@@ -48,7 +48,8 @@ class TimerIndicatorTest extends TestCase
             ->assertSee('Build the header')
             ->assertSee('href="'.route('projects.tasks.show', [$project, $task]).'"', false)
             ->assertSee('data-task-link="'.$task->id.'"', false)
-            ->assertSee('1:30:00');
+            ->assertSee('1:30:00')
+            ->assertSee(__('Timers stop automatically after 12 hours.'));
     }
 
     public function test_hides_the_task_once_the_user_can_no_longer_see_it(): void

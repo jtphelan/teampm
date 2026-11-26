@@ -76,6 +76,7 @@ return [
         ] : [
             'driver' => 'local',
             'root' => storage_path('app/private/attachments'),
+            'url' => rtrim((string) env('APP_URL', 'http://localhost'), '/').'/attachment-files',
             'serve' => true,
             'throw' => true,
             'report' => false,

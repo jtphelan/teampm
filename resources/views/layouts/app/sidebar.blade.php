@@ -11,24 +11,62 @@
             </flux:sidebar.header>
 
             <flux:sidebar.nav>
-                <flux:sidebar.group :heading="__('Platform')" class="grid">
+                <flux:sidebar.group :heading="__('Workspace')" class="grid">
                     <flux:sidebar.item icon="home" :href="route('dashboard')" :current="request()->routeIs('dashboard')" wire:navigate>
                         {{ __('Dashboard') }}
                     </flux:sidebar.item>
+
+                    <flux:sidebar.item icon="folder" :href="route('projects.index')" :current="request()->routeIs('projects.*')" wire:navigate>
+                        {{ __('Projects') }}
+                    </flux:sidebar.item>
+
+                    <flux:sidebar.item icon="clipboard-document-check" :href="route('my-work')" :current="request()->routeIs('my-work')" wire:navigate>
+                        {{ __('My Work') }}
+                    </flux:sidebar.item>
+
+                    @can('viewAny', App\Models\TimeEntry::class)
+                        <flux:sidebar.item icon="clock" :href="route('time.index')" :current="request()->routeIs('time.*')" wire:navigate>
+                            {{ __('Time') }}
+                        </flux:sidebar.item>
+                    @endcan
+
+                    @can('viewReports', App\Models\TimeEntry::class)
+                        <flux:sidebar.item icon="chart-bar" :href="route('reports.time')" :current="request()->routeIs('reports.*')" wire:navigate>
+                            {{ __('Reports') }}
+                        </flux:sidebar.item>
+                    @endcan
                 </flux:sidebar.group>
+
+                @php
+                    $showsAdminGroup = auth()->user()->can('viewAny', App\Models\Company::class)
+                        || auth()->user()->can('viewAny', App\Models\User::class)
+                        || auth()->user()->can('create', App\Models\Tag::class);
+                @endphp
+
+                @if ($showsAdminGroup)
+                    <flux:sidebar.group :heading="__('Admin')" class="grid">
+                        @can('viewAny', App\Models\Company::class)
+                            <flux:sidebar.item icon="building-office-2" :href="route('admin.companies.index')" :current="request()->routeIs('admin.companies.*')" wire:navigate>
+                                {{ __('Companies') }}
+                            </flux:sidebar.item>
+                        @endcan
+
+                        @can('viewAny', App\Models\User::class)
+                            <flux:sidebar.item icon="users" :href="route('admin.people.index')" :current="request()->routeIs('admin.people.*')" wire:navigate>
+                                {{ __('People') }}
+                            </flux:sidebar.item>
+                        @endcan
+
+                        @can('create', App\Models\Tag::class)
+                            <flux:sidebar.item icon="tag" :href="route('admin.tags.index')" :current="request()->routeIs('admin.tags.*')" wire:navigate>
+                                {{ __('Tags') }}
+                            </flux:sidebar.item>
+                        @endcan
+                    </flux:sidebar.group>
+                @endif
             </flux:sidebar.nav>
 
             <flux:spacer />
-
-            <flux:sidebar.nav>
-                <flux:sidebar.item icon="folder-git-2" href="https://github.com/laravel/livewire-starter-kit" target="_blank">
-                    {{ __('Repository') }}
-                </flux:sidebar.item>
-
-                <flux:sidebar.item icon="book-open-text" href="https://laravel.com/docs/starter-kits#livewire" target="_blank">
-                    {{ __('Documentation') }}
-                </flux:sidebar.item>
-            </flux:sidebar.nav>
 
             <x-desktop-user-menu class="hidden lg:block" :name="auth()->user()->name" />
         </flux:sidebar>

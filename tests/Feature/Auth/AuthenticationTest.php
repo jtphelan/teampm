@@ -4,7 +4,10 @@ namespace Tests\Feature\Auth;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Laravel\Fortify\Features;
+use Laravel\Passkeys\Passkey;
+use Laravel\Passkeys\Passkeys;
 use Tests\TestCase;
 
 class AuthenticationTest extends TestCase
@@ -48,6 +51,49 @@ class AuthenticationTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_deactivated_users_can_not_authenticate_with_the_correct_password(): void
+    {
+        $user = User::factory()->deactivated()->create();
+
+        $response = $this->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'password',
+        ]);
+
+        $response->assertSessionHasErrorsIn('email');
+        $this->assertGuest();
+    }
+
+    public function test_deactivated_users_with_two_factor_enabled_are_not_sent_to_the_challenge(): void
+    {
+        $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
+
+        $user = User::factory()->withTwoFactor()->deactivated()->create();
+
+        $response = $this->post(route('login.store'), [
+            'email' => $user->email,
+            'password' => 'password',
+        ]);
+
+        $response->assertSessionHasErrorsIn('email');
+        $this->assertFalse(session()->has('login.id'));
+        $this->assertGuest();
+    }
+
+    public function test_passkey_login_is_refused_for_deactivated_users(): void
+    {
+        $passkey = $this->passkeyFor(User::factory()->deactivated()->create());
+
+        $this->assertFalse(Passkeys::allowsLogin(Request::create('/passkeys/login', 'POST'), $passkey));
+    }
+
+    public function test_passkey_login_is_allowed_for_active_users(): void
+    {
+        $passkey = $this->passkeyFor(User::factory()->create());
+
+        $this->assertTrue(Passkeys::allowsLogin(Request::create('/passkeys/login', 'POST'), $passkey));
+    }
+
     public function test_users_with_two_factor_enabled_are_redirected_to_two_factor_challenge(): void
     {
         $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
@@ -77,5 +123,17 @@ class AuthenticationTest extends TestCase
         $response->assertRedirect(route('home'));
 
         $this->assertGuest();
+    }
+
+    private function passkeyFor(User $user): Passkey
+    {
+        /** @var Passkey $passkey */
+        $passkey = $user->passkeys()->create([
+            'name' => 'Laptop',
+            'credential_id' => 'credential-'.$user->id,
+            'credential' => ['type' => 'public-key'],
+        ]);
+
+        return $passkey;
     }
 }

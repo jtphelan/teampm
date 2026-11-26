@@ -64,3 +64,96 @@ select:focus[data-flux-control] {
 /* \[:where(&)\]:size-4 {
     @apply size-4;
 } */
+
+/*
+ * Readable defaults for sanitized rich text (<x-rich-text>), covering the elements App\Actions\SanitizeHtml keeps.
+ */
+@layer components {
+    .rich-text {
+        @apply text-sm leading-relaxed text-zinc-700 dark:text-zinc-300;
+        overflow-wrap: anywhere;
+    }
+
+    .rich-text > :first-child {
+        @apply mt-0;
+    }
+
+    .rich-text > :last-child {
+        @apply mb-0;
+    }
+
+    .rich-text p,
+    .rich-text ul,
+    .rich-text ol,
+    .rich-text blockquote,
+    .rich-text pre {
+        @apply my-3;
+    }
+
+    .rich-text h1,
+    .rich-text h2,
+    .rich-text h3 {
+        @apply mt-5 mb-2 font-semibold text-zinc-900 dark:text-white;
+    }
+
+    .rich-text h1 {
+        @apply text-xl;
+    }
+
+    .rich-text h2 {
+        @apply text-lg;
+    }
+
+    .rich-text h3 {
+        @apply text-base;
+    }
+
+    .rich-text strong,
+    .rich-text b {
+        @apply font-semibold text-zinc-900 dark:text-white;
+    }
+
+    .rich-text a {
+        @apply font-medium text-blue-600 underline underline-offset-2 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300;
+    }
+
+    .rich-text ul {
+        @apply list-disc ps-6;
+    }
+
+    .rich-text ol {
+        @apply list-decimal ps-6;
+    }
+
+    .rich-text li {
+        @apply my-1 ps-1;
+    }
+
+    .rich-text li > p {
+        @apply my-0;
+    }
+
+    .rich-text blockquote {
+        @apply border-s-4 border-zinc-200 ps-4 text-zinc-600 italic dark:border-zinc-600 dark:text-zinc-400;
+    }
+
+    .rich-text code {
+        @apply rounded bg-zinc-100 px-1 py-0.5 font-mono text-[0.85em] text-zinc-800 dark:bg-white/10 dark:text-zinc-200;
+    }
+
+    .rich-text pre {
+        @apply overflow-x-auto rounded-lg bg-zinc-100 p-3 font-mono text-xs leading-normal text-zinc-800 dark:bg-white/10 dark:text-zinc-200;
+    }
+
+    .rich-text pre code {
+        @apply bg-transparent p-0 text-inherit;
+    }
+
+    .rich-text mark {
+        @apply rounded-sm bg-yellow-200 px-0.5 text-inherit dark:bg-yellow-400/30;
+    }
+
+    .rich-text hr {
+        @apply my-5 border-zinc-200 dark:border-zinc-700;
+    }
+}

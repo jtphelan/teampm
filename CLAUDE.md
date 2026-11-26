@@ -111,6 +111,7 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 
 Local dev runs on **DDEV**: https://teampm.ddev.site, MySQL 8.4, Mailpit at https://teampm.ddev.site:8026.
 - A queue worker (`queue:listen`) runs as a DDEV daemon.
+- DDEV compiles Blade views to `/tmp/teampm-views` inside the container (`VIEW_COMPILED_PATH`), so host test runs and DDEV page loads don't overwrite each other's compiled Livewire views. If you see `filemtime(): stat failed`, run `php artisan view:clear` on the side that fails.
 - Run `ddev start` first. The Boost MCP server runs inside DDEV (`ddev exec php artisan boost:mcp`).
 
 | Task | Command |
@@ -119,7 +120,7 @@ Local dev runs on **DDEV**: https://teampm.ddev.site, MySQL 8.4, Mailpit at http
 | Tests (host, in-memory SQLite) | `php artisan test --compact` or `php artisan test --compact --filter=Name` |
 | Format | `vendor/bin/pint --dirty --format agent` |
 | Static analysis | `vendor/bin/phpstan analyse --memory-limit=1G` |
-| Frontend build | `npm run build` (mutagen syncs `public/build` into DDEV) |
+| Frontend build | `ddev npm run build` in the main checkout (its `node_modules` holds Linux bindings); plain `npm run build` in worktrees |
 | Full CI check | `composer test` |
 
 **Worktrees (parallel agents):** run `composer worktree:setup` in a fresh worktree.
@@ -137,7 +138,7 @@ In the `local` environment, `GET /dev/login/{admin|client|sub}` signs you in as 
 
 Every UI change gets a browser check through the `chrome-devtools` MCP server before it's called done.
 
-1. Make sure assets are built (`npm run build`) and the app is up (DDEV, or `php artisan serve` in a worktree).
+1. Make sure assets are built (`ddev npm run build`, or `npm run build` in a worktree) and the app is up (DDEV, or `php artisan serve` in a worktree).
 2. Open the page with `new_page` or `navigate_page`. Sign in with `/dev/login/{role}` or through the `/login` form (`fill_form`, then `click`).
 3. **Check every role the change affects:** admin, client and subcontractor. For side-split features, confirm the other side's content is absent, not just hidden visually. Use `take_snapshot` and look at the text.
 4. Use `take_snapshot` (the accessibility tree) to find elements, then `click`, `fill` and `press_key` to drive the flow.

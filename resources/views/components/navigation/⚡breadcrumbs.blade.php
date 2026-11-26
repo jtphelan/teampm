@@ -1,17 +1,23 @@
 <?php
 
+use App\Enums\TaskStatus;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskList;
+use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\On;
 use Livewire\Component;
 
 /*
  * Forge-style breadcrumb switcher for the top bar: Project / Task list / Task, each a link plus a dropdown of its
- * siblings. Sibling lists always go through the visibleTo scopes and are capped. Stream C adds the flux:command search
- * for long lists and listens for task-panel-opened / task-panel-closed.
+ * siblings. Sibling lists always go through the visibleTo scopes and are capped; past a dozen the dropdown becomes a
+ * searchable flux:command. Task items carry data-task-link, so the task panel opens them in place.
+ *
+ * Listens for task-panel-opened {taskId} (shows that task and its list) and task-panel-closed (drops the task segment
+ * and goes back to the page's own list, if any), and re-renders on task-updated.
  */
 new class extends Component
 {
@@ -33,21 +39,52 @@ new class extends Component
         $this->task = $task;
     }
 
+    #[On('task-panel-opened')]
+    public function showTask(int $taskId): void
+    {
+        $this->task = $this->project->tasks()->visibleTo($this->viewer())->find($taskId);
+        unset($this->currentTask, $this->currentList, $this->tasks, $this->switcherItems);
+    }
+
+    #[On('task-panel-closed')]
+    public function hideTask(): void
+    {
+        $this->task = null;
+        unset($this->currentTask, $this->currentList, $this->tasks, $this->switcherItems);
+    }
+
     /**
-     * The list segment: the routed list, or the open task's list.
+     * A task's title or list may have changed; re-render.
+     */
+    #[On('task-updated')]
+    public function refreshTask(): void {}
+
+    /**
+     * The task segment: the open task, as long as the viewer may still see it.
      */
     #[Computed]
-    public function currentList(): ?TaskList
+    public function currentTask(): ?Task
     {
-        if ($this->taskList !== null) {
-            return $this->taskList;
-        }
-
         if ($this->task === null) {
             return null;
         }
 
-        return $this->project->taskLists()->visibleTo(Auth::user())->whereKey($this->task->task_list_id)->first();
+        return $this->project->tasks()->visibleTo($this->viewer())->whereKey($this->task->getKey())->first();
+    }
+
+    /**
+     * The list segment: the open task's list, otherwise the routed list.
+     */
+    #[Computed]
+    public function currentList(): ?TaskList
+    {
+        $listId = $this->currentTask?->task_list_id ?? $this->taskList?->getKey();
+
+        if ($listId === null) {
+            return null;
+        }
+
+        return $this->project->taskLists()->visibleTo($this->viewer())->whereKey($listId)->first();
     }
 
     /**
@@ -57,7 +94,7 @@ new class extends Component
     public function projects(): Collection
     {
         return Project::query()
-            ->visibleTo(Auth::user())
+            ->visibleTo($this->viewer())
             ->whereNull('archived_at')
             ->orderBy('name')
             ->limit(self::SIBLING_LIMIT)
@@ -71,94 +108,123 @@ new class extends Component
     public function taskLists(): Collection
     {
         return $this->project->taskLists()
-            ->visibleTo(Auth::user())
+            ->visibleTo($this->viewer())
             ->limit(self::SIBLING_LIMIT)
             ->get();
     }
 
     /**
+     * The visible tasks in the current task's list, unfinished ones first.
+     *
      * @return Collection<int, Task>
      */
     #[Computed]
     public function tasks(): Collection
     {
-        if ($this->task === null || $this->currentList === null) {
+        if ($this->currentTask === null || $this->currentList === null) {
             return new Collection;
         }
 
         return $this->project->tasks()
-            ->visibleTo(Auth::user())
+            ->visibleTo($this->viewer())
             ->where('task_list_id', $this->currentList->id)
+            ->orderByRaw('case when status = ? then 1 else 0 end', [TaskStatus::Completed->value])
             ->orderBy('position')
+            ->orderBy('id')
             ->limit(self::SIBLING_LIMIT)
             ->get();
+    }
+
+    /**
+     * The switcher items of each segment.
+     *
+     * @return array{projects: list<array{key: string, label: string, href: string, current: bool, taskId: int|null}>, lists: list<array{key: string, label: string, href: string, current: bool, taskId: int|null}>, tasks: list<array{key: string, label: string, href: string, current: bool, taskId: int|null}>}
+     */
+    #[Computed]
+    public function switcherItems(): array
+    {
+        return [
+            'projects' => $this->projects->map(fn (Project $sibling): array => [
+                'key' => 'project-'.$sibling->id,
+                'label' => $sibling->name,
+                'href' => route('projects.show', $sibling),
+                'current' => $sibling->is($this->project),
+                'taskId' => null,
+            ])->values()->all(),
+            'lists' => $this->taskLists->map(fn (TaskList $sibling): array => [
+                'key' => 'list-'.$sibling->id,
+                'label' => $sibling->name,
+                'href' => route('projects.task-lists.show', [$this->project, $sibling]),
+                'current' => $sibling->is($this->currentList),
+                'taskId' => null,
+            ])->values()->all(),
+            'tasks' => $this->tasks->map(fn (Task $sibling): array => [
+                'key' => 'task-'.$sibling->id,
+                'label' => $sibling->title,
+                'href' => route('projects.tasks.show', [$this->project, $sibling]),
+                'current' => $sibling->is($this->currentTask),
+                'taskId' => $sibling->id,
+            ])->values()->all(),
+        ];
+    }
+
+    private function viewer(): User
+    {
+        $user = Auth::user();
+
+        abort_unless($user instanceof User, 403);
+
+        return $user;
     }
 };
 ?>
 
+@php
+    $currentTask = $this->currentTask;
+    $currentList = $this->currentList;
+    $items = $this->switcherItems;
+@endphp
+
 <nav aria-label="{{ __('Breadcrumb') }}" class="flex min-w-0 items-center gap-1 text-sm" data-test="breadcrumbs">
     <div class="flex min-w-0 items-center gap-0.5" data-segment="project">
-        <flux:link :href="route('projects.show', $project)" wire:navigate variant="subtle" class="truncate">{{ $project->name }}</flux:link>
+        <flux:link :href="route('projects.show', $project)" wire:navigate variant="subtle" class="max-w-40 truncate sm:max-w-64">{{ $project->name }}</flux:link>
 
-        <flux:dropdown position="bottom" align="start">
-            <flux:button variant="ghost" size="xs" square icon="chevrons-up-down" :aria-label="__('Switch project')" />
-
-            <flux:navmenu class="max-h-80 overflow-y-auto">
-                @foreach ($this->projects as $sibling)
-                    <flux:navmenu.item
-                        :href="route('projects.show', $sibling)"
-                        wire:navigate
-                        wire:key="breadcrumb-project-{{ $sibling->id }}"
-                        :icon:trailing="$sibling->is($project) ? 'check' : null"
-                    >{{ $sibling->name }}</flux:navmenu.item>
-                @endforeach
-            </flux:navmenu>
-        </flux:dropdown>
+        <x-navigation.switcher
+            :label="__('Switch project')"
+            :search-placeholder="__('Search projects…')"
+            :items="$items['projects']"
+        />
     </div>
 
-    @if ($this->currentList)
-        <span class="text-zinc-300 dark:text-zinc-600" aria-hidden="true">/</span>
+    @if ($currentList)
+        <span @class(['shrink-0 text-zinc-300 dark:text-zinc-600', 'max-sm:hidden' => $currentTask !== null]) aria-hidden="true">/</span>
 
-        <div class="flex min-w-0 items-center gap-0.5" data-segment="task-list">
-            <flux:link :href="route('projects.task-lists.show', [$project, $this->currentList])" wire:navigate variant="subtle" class="truncate">{{ $this->currentList->name }}</flux:link>
+        @if ($currentTask)
+            <span class="shrink-0 whitespace-nowrap text-zinc-300 sm:hidden dark:text-zinc-600" aria-hidden="true">/ …</span>
+        @endif
 
-            <flux:dropdown position="bottom" align="start">
-                <flux:button variant="ghost" size="xs" square icon="chevrons-up-down" :aria-label="__('Switch task list')" />
+        <div @class(['flex min-w-0 items-center gap-0.5', 'max-sm:hidden' => $currentTask !== null]) data-segment="task-list">
+            <flux:link :href="route('projects.task-lists.show', [$project, $currentList])" wire:navigate variant="subtle" class="max-w-48 truncate">{{ $currentList->name }}</flux:link>
 
-                <flux:navmenu class="max-h-80 overflow-y-auto">
-                    @foreach ($this->taskLists as $sibling)
-                        <flux:navmenu.item
-                            :href="route('projects.task-lists.show', [$project, $sibling])"
-                            wire:navigate
-                            wire:key="breadcrumb-list-{{ $sibling->id }}"
-                            :icon:trailing="$sibling->is($this->currentList) ? 'check' : null"
-                        >{{ $sibling->name }}</flux:navmenu.item>
-                    @endforeach
-                </flux:navmenu>
-            </flux:dropdown>
+            <x-navigation.switcher
+                :label="__('Switch task list')"
+                :search-placeholder="__('Search lists…')"
+                :items="$items['lists']"
+            />
         </div>
     @endif
 
-    @if ($task)
-        <span class="text-zinc-300 dark:text-zinc-600" aria-hidden="true">/</span>
+    @if ($currentTask)
+        <span class="shrink-0 text-zinc-300 dark:text-zinc-600" aria-hidden="true">/</span>
 
         <div class="flex min-w-0 items-center gap-0.5" data-segment="task">
-            <flux:link :href="route('projects.tasks.show', [$project, $task])" variant="subtle" class="truncate" data-task-link="{{ $task->id }}">{{ $task->title }}</flux:link>
+            <flux:link :href="route('projects.tasks.show', [$project, $currentTask])" variant="subtle" class="truncate" data-task-link="{{ $currentTask->id }}">{{ $currentTask->title }}</flux:link>
 
-            <flux:dropdown position="bottom" align="start">
-                <flux:button variant="ghost" size="xs" square icon="chevrons-up-down" :aria-label="__('Switch task')" />
-
-                <flux:navmenu class="max-h-80 overflow-y-auto">
-                    @foreach ($this->tasks as $sibling)
-                        <flux:navmenu.item
-                            :href="route('projects.tasks.show', [$project, $sibling])"
-                            data-task-link="{{ $sibling->id }}"
-                            wire:key="breadcrumb-task-{{ $sibling->id }}"
-                            :icon:trailing="$sibling->is($task) ? 'check' : null"
-                        >{{ $sibling->title }}</flux:navmenu.item>
-                    @endforeach
-                </flux:navmenu>
-            </flux:dropdown>
+            <x-navigation.switcher
+                :label="__('Switch task')"
+                :search-placeholder="__('Search tasks…')"
+                :items="$items['tasks']"
+            />
         </div>
     @endif
 </nav>

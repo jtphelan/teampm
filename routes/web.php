@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Dev\DevLoginController;
 use Illuminate\Support\Facades\Route;
 
 Route::view('/', 'welcome')->name('home');
@@ -19,6 +20,6 @@ Route::livewire('invitations/{token}', 'pages::invitations.accept')
 
 require __DIR__.'/settings.php';
 
-if (app()->environment('local')) {
+if (DevLoginController::isEnabled()) {
     require __DIR__.'/dev.php';
 }

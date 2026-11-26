@@ -62,8 +62,8 @@ new #[Title('Projects')] class extends Component
                 fn (Builder $query) => $query->whereNull('archived_at'),
             )
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->whereLike('name', '%'.$search.'%')
-                ->orWhereHas('company', fn (Builder $company) => $company->whereLike('name', '%'.$search.'%'))))
+                ->whereContains('name', $search)
+                ->orWhereHas('company', fn (Builder $company) => $company->whereContains('name', $search))))
             ->with([
                 'company',
                 'owner',

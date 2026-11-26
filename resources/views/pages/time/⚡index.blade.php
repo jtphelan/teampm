@@ -175,8 +175,8 @@ new #[Title('Time')] class extends Component
 
         $tasks = $this->trackableTasks()
             ->when($search !== '', fn (Builder $query) => $query->where(fn (Builder $query) => $query
-                ->whereLike('title', '%'.$search.'%')
-                ->orWhereHas('project', fn (Builder $project) => $project->whereLike('name', '%'.$search.'%'))))
+                ->whereContains('title', $search)
+                ->orWhereHas('project', fn (Builder $project) => $project->whereContains('name', $search))))
             ->with('project')
             ->latest('updated_at')
             ->limit(self::TASK_OPTIONS)

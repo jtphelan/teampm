@@ -1,5 +1,6 @@
 <?php
 
+use App\Actions\Auth\EndUserSessions;
 use App\Concerns\PasswordValidationRules;
 use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
@@ -64,9 +65,9 @@ new #[Title('Security settings')] class extends Component {
     }
 
     /**
-     * Update the password for the currently authenticated user.
+     * Update the password for the currently authenticated user, and sign them out of their other sessions.
      */
-    public function updatePassword(): void
+    public function updatePassword(EndUserSessions $endUserSessions): void
     {
         try {
             $validated = $this->validate([
@@ -82,6 +83,8 @@ new #[Title('Security settings')] class extends Component {
         Auth::user()->update([
             'password' => $validated['password'],
         ]);
+
+        $endUserSessions->handle(Auth::user(), exceptSessionId: session()->getId());
 
         $this->reset('current_password', 'password', 'password_confirmation');
 

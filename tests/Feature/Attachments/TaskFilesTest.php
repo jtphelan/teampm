@@ -108,6 +108,19 @@ class TaskFilesTest extends TestCase
         Storage::disk('attachments')->assertExists($attachment->path);
     }
 
+    public function test_an_image_upload_is_previewed_through_livewire_never_a_storage_url(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $onePixelPng = (string) base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=');
+
+        Livewire::actingAs($this->userOfType(UserType::Client, $project))->test('attachments.task-files', ['task' => $task])
+            ->set('uploads', [UploadedFile::fake()->createWithContent('photo.png', $onePixelPng)])
+            ->assertHasNoErrors()
+            ->assertSeeHtml('/preview-file/')
+            ->assertDontSeeHtml('/storage/');
+    }
+
     public function test_admin_must_choose_who_can_see_an_upload(): void
     {
         $task = $this->taskIn(Project::factory()->create());

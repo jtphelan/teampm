@@ -43,6 +43,19 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Development Sign-In
+    |--------------------------------------------------------------------------
+    |
+    | GET /dev/login/{role} signs in as a seeded user of that role, to switch
+    | roles quickly. It is only available when the environment is "local"
+    | and this flag is on; keep it off everywhere else.
+    |
+    */
+
+    'dev_login' => (bool) env('DEV_LOGIN_ENABLED', false),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application URL
     |--------------------------------------------------------------------------
     |

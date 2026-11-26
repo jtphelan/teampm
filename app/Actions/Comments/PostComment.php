@@ -19,10 +19,19 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Validation\ValidationException;
 
 class PostComment
 {
+    /**
+     * The most comments one author may post from the web in WEB_RATE_LIMIT_SECONDS. Emailed replies have their own
+     * limit in ProcessInboundEmail.
+     */
+    public const int WEB_COMMENTS_PER_WINDOW = 30;
+
+    public const int WEB_RATE_LIMIT_SECONDS = 300;
+
     public function __construct(
         private SanitizeHtml $sanitizeHtml,
         private NotifiableUsers $notifiableUsers,
@@ -41,8 +50,8 @@ class PostComment
      * @param  array<int, int|string>  $copyAttachmentIds  files of the transferred comment to copy across
      *
      * @throws AuthorizationException when the author may not comment on the side, or transfer the comment (404)
-     * @throws ValidationException when the comment is empty, the transfer target is wrong, or a notified user can't
-     *                             see the side
+     * @throws ValidationException when the comment is empty, the transfer target is wrong, a notified user can't see
+     *                             the side, or the author has posted too many comments from the web recently
      */
     public function handle(
         User $author,
@@ -69,6 +78,12 @@ class PostComment
         }
 
         $recipientIds = $this->recipientIds($task, $side, $author, $notifyUserIds);
+
+        $rateLimitKey = 'web-comments:'.$author->getKey();
+
+        if ($source === CommentSource::Web && RateLimiter::tooManyAttempts($rateLimitKey, self::WEB_COMMENTS_PER_WINDOW)) {
+            throw ValidationException::withMessages(['body' => __('You’re posting comments very quickly. Wait a few minutes, then try again.')]);
+        }
 
         $comment = DB::transaction(function () use (
             $author, $task, $side, $body, $bodyText, $source, $inboundEmail, $transferredFrom, $recipientIds, $files, $attachmentsToCopy,
@@ -98,6 +113,10 @@ class PostComment
 
             return $comment;
         });
+
+        if ($source === CommentSource::Web) {
+            RateLimiter::hit($rateLimitKey, self::WEB_RATE_LIMIT_SECONDS);
+        }
 
         CommentPosted::dispatch($comment);
 

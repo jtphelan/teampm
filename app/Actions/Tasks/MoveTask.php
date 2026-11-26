@@ -13,9 +13,12 @@ use Illuminate\Validation\ValidationException;
 
 class MoveTask
 {
+    public function __construct(private UnassignHiddenAssignees $unassignHiddenAssignees) {}
+
     /**
      * Move a task to a zero-based position in a list of the same project, renumbering the tasks in the lists it
-     * leaves and joins. A position past the end puts the task last.
+     * leaves and joins. A position past the end puts the task last. Moving it into a list hidden from some people
+     * unassigns those of them who can no longer view it.
      *
      * @throws AuthorizationException when the actor may not reorder the task (admins only)
      * @throws ValidationException when the list is in another project
@@ -48,6 +51,8 @@ class MoveTask
                 $task->taskList()->associate($toList);
                 $task->position = $position;
                 $task->save();
+
+                $this->unassignHiddenAssignees->fromTask($task);
 
                 $this->renumber($this->orderedTaskIds($fromListId));
             }

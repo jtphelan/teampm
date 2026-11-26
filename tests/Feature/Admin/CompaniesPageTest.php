@@ -37,6 +37,18 @@ class CompaniesPageTest extends TestCase
             ->assertDontSee('Acme Corp');
     }
 
+    public function test_search_treats_like_wildcards_as_text(): void
+    {
+        Company::factory()->create(['name' => 'Acme Corp']);
+        Company::factory()->create(['name' => '100% Design']);
+
+        Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.companies')
+            ->set('search', '%')
+            ->assertSee('100% Design')
+            ->assertDontSee('Acme Corp');
+    }
+
     public function test_admin_creates_a_company_from_the_modal(): void
     {
         Livewire::actingAs(User::factory()->admin()->create())

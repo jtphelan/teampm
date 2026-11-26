@@ -2,6 +2,8 @@
 
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\MemoizeProjectAccess;
+use App\Http\Middleware\SecurityHeaders;
+use App\Http\Middleware\ThrottlePasswordResetLinkRequests;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
@@ -23,6 +25,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             EnsureUserIsActive::class,
             MemoizeProjectAccess::class,
+            ThrottlePasswordResetLinkRequests::class,
+            SecurityHeaders::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {

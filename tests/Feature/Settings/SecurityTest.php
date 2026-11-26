@@ -4,6 +4,7 @@ namespace Tests\Feature\Settings;
 
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Laravel\Fortify\Features;
 use Livewire\Livewire;
@@ -151,6 +152,45 @@ class SecurityTest extends TestCase
         $this->assertTrue(Hash::check('new-password', $user->refresh()->password));
     }
 
+    public function test_updating_the_password_signs_the_user_out_of_their_other_sessions(): void
+    {
+        $user = User::factory()->create(['remember_token' => 'old-remember-token']);
+        $bystander = User::factory()->create();
+        $this->storeSession('other-device', $user);
+        $this->storeSession('bystander-device', $bystander);
+
+        $this->actingAs($user);
+
+        Livewire::test('pages::settings.security')
+            ->set('current_password', 'password')
+            ->set('password', 'new-password')
+            ->set('password_confirmation', 'new-password')
+            ->call('updatePassword')
+            ->assertHasNoErrors();
+
+        $this->assertDatabaseMissing('sessions', ['id' => 'other-device']);
+        $this->assertDatabaseHas('sessions', ['id' => 'bystander-device']);
+        $this->assertNotSame('old-remember-token', $user->refresh()->remember_token);
+        $this->assertAuthenticatedAs($user);
+    }
+
+    public function test_a_failed_password_update_keeps_the_other_sessions(): void
+    {
+        $user = User::factory()->create();
+        $this->storeSession('other-device', $user);
+
+        $this->actingAs($user);
+
+        Livewire::test('pages::settings.security')
+            ->set('current_password', 'wrong-password')
+            ->set('password', 'new-password')
+            ->set('password_confirmation', 'new-password')
+            ->call('updatePassword')
+            ->assertHasErrors(['current_password']);
+
+        $this->assertDatabaseHas('sessions', ['id' => 'other-device']);
+    }
+
     public function test_correct_password_must_be_provided_to_update_password(): void
     {
         $user = User::factory()->create([
@@ -166,5 +206,17 @@ class SecurityTest extends TestCase
             ->call('updatePassword');
 
         $response->assertHasErrors(['current_password']);
+    }
+
+    private function storeSession(string $id, User $user): void
+    {
+        DB::table('sessions')->insert([
+            'id' => $id,
+            'user_id' => $user->id,
+            'ip_address' => '127.0.0.1',
+            'user_agent' => 'PHPUnit',
+            'payload' => '',
+            'last_activity' => now()->getTimestamp(),
+        ]);
     }
 }

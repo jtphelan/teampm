@@ -20,6 +20,11 @@ return [
             'username' => env('POSTMARK_INBOUND_USERNAME'),
             'password' => env('POSTMARK_INBOUND_PASSWORD'),
             'max_attachment_bytes' => (int) env('POSTMARK_INBOUND_MAX_ATTACHMENT_BYTES', 20 * 1024 * 1024),
+            /*
+             * Off: reject replies only when the receiving server reports an explicit SPF, DKIM or DMARC failure.
+             * On: also require dmarc=pass or a DKIM pass aligned with the From domain (see ProcessInboundEmail).
+             */
+            'require_sender_authentication' => (bool) env('POSTMARK_INBOUND_REQUIRE_SENDER_AUTH', false),
         ],
         'reply' => [
             'domain' => env('REPLY_DOMAIN', 'reply.teampm.test'),

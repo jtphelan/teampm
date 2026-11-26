@@ -417,7 +417,7 @@ new class extends Component
         return Task::query()
             ->where('project_id', $this->project->id)
             ->visibleTo($viewer)
-            ->when($search !== '', fn (Builder $query) => $query->whereLike('title', '%'.$search.'%'))
+            ->when($search !== '', fn (Builder $query) => $query->whereContains('title', $search))
             ->when($status !== null, fn (Builder $query) => $query->where('status', $status))
             ->when($priority !== null, fn (Builder $query) => $query->where('priority', $priority))
             ->when($tagId !== null, fn (Builder $query) => $query->whereHas('tags', fn (Builder $tags) => $tags->whereKey($tagId)))

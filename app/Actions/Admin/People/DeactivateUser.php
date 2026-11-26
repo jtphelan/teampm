@@ -2,16 +2,19 @@
 
 namespace App\Actions\Admin\People;
 
+use App\Actions\Auth\EndUserSessions;
 use App\Actions\Time\StopTimer;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Str;
 
 class DeactivateUser
 {
-    public function __construct(private StopTimer $stopTimer) {}
+    public function __construct(
+        private StopTimer $stopTimer,
+        private EndUserSessions $endUserSessions,
+    ) {}
 
     /**
      * Deactivate a person so they can no longer sign in or reply by email. Their sessions and "remember me" token are
@@ -32,13 +35,9 @@ class DeactivateUser
             $user->forceFill([
                 'deactivated_at' => now(),
                 'reply_token_version' => $user->reply_token_version + 1,
-                'remember_token' => Str::random(60),
             ])->save();
 
-            DB::connection(config('session.connection'))
-                ->table(config('session.table', 'sessions'))
-                ->where('user_id', $user->getKey())
-                ->delete();
+            $this->endUserSessions->handle($user);
 
             $this->stopTimer->handle($user);
         });

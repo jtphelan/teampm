@@ -134,7 +134,8 @@ class AttachmentControllerTest extends TestCase
         $location = (string) $response->headers->get('Location');
         parse_str((string) parse_url($location, PHP_URL_QUERY), $query);
         $this->assertStringStartsWith('https://r2.example.test/teampm-test/'.$attachment->path.'?', $location);
-        $this->assertSame('300', $query['X-Amz-Expires']);
+        // The AWS SDK derives X-Amz-Expires from PHP's real clock, which freezeTime() doesn't freeze.
+        $this->assertEqualsWithDelta(300, (int) $query['X-Amz-Expires'], 1);
         $this->assertSame('application/octet-stream', $query['response-content-type']);
         $this->assertSame(
             'attachment; filename="Resume 100.svg"; filename*=utf-8\'\''.rawurlencode('Résumé 100%.svg'),

@@ -5,6 +5,7 @@ namespace Tests\Feature\Settings;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class ProfileUpdateTest extends TestCase
@@ -27,15 +28,61 @@ class ProfileUpdateTest extends TestCase
         $response = Livewire::test('pages::settings.profile')
             ->set('name', 'Test User')
             ->set('email', 'test@example.com')
+            ->set('current_password', 'password')
             ->call('updateProfileInformation');
 
         $response->assertHasNoErrors();
+        $response->assertSet('current_password', '');
 
         $user->refresh();
 
         $this->assertEquals('Test User', $user->name);
         $this->assertEquals('test@example.com', $user->email);
         $this->assertNull($user->email_verified_at);
+    }
+
+    /**
+     * @return array<string, array{string|null}>
+     */
+    public static function missingOrWrongPasswords(): array
+    {
+        return [
+            'no current password' => [null],
+            'a wrong current password' => ['wrong-password'],
+        ];
+    }
+
+    #[DataProvider('missingOrWrongPasswords')]
+    public function test_changing_the_email_requires_the_current_password(?string $currentPassword): void
+    {
+        $user = User::factory()->create(['email' => 'original@example.com']);
+
+        $this->actingAs($user);
+
+        Livewire::test('pages::settings.profile')
+            ->set('email', 'attacker@example.com')
+            ->set('current_password', $currentPassword ?? '')
+            ->call('updateProfileInformation')
+            ->assertHasErrors(['current_password'])
+            ->assertSet('current_password', '');
+
+        $user->refresh();
+        $this->assertSame('original@example.com', $user->email);
+        $this->assertNotNull($user->email_verified_at);
+    }
+
+    public function test_the_current_password_field_is_shown_only_while_the_email_is_being_changed(): void
+    {
+        $user = User::factory()->create(['email' => 'original@example.com']);
+
+        $this->actingAs($user);
+
+        Livewire::test('pages::settings.profile')
+            ->assertDontSee('Current password')
+            ->set('email', 'new@example.com')
+            ->assertSee('Current password')
+            ->set('email', 'Original@Example.com')
+            ->assertDontSee('Current password');
     }
 
     public function test_email_is_stored_in_lowercase_so_the_user_can_still_log_in(): void
@@ -47,6 +94,7 @@ class ProfileUpdateTest extends TestCase
         Livewire::test('pages::settings.profile')
             ->set('name', 'Test User')
             ->set('email', 'Test@Example.com')
+            ->set('current_password', 'password')
             ->call('updateProfileInformation')
             ->assertHasNoErrors();
 
@@ -71,6 +119,7 @@ class ProfileUpdateTest extends TestCase
         Livewire::test('pages::settings.profile')
             ->set('name', 'Test User')
             ->set('email', 'Taken@Example.com')
+            ->set('current_password', 'password')
             ->call('updateProfileInformation')
             ->assertHasErrors(['email']);
     }

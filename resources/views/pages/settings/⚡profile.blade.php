@@ -1,20 +1,24 @@
 <?php
 
+use App\Concerns\PasswordValidationRules;
 use App\Concerns\ProfileValidationRules;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Flux\Flux;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Title;
 use Livewire\Component;
 
 new #[Title('Profile settings')] class extends Component {
-    use ProfileValidationRules;
+    use PasswordValidationRules, ProfileValidationRules;
 
     public string $name = '';
     public string $email = '';
+    public string $current_password = '';
 
     /**
      * Mount the component.
@@ -26,7 +30,8 @@ new #[Title('Profile settings')] class extends Component {
     }
 
     /**
-     * Update the profile information for the currently authenticated user.
+     * Update the profile information for the currently authenticated user. Changing the email address also requires
+     * the current password.
      */
     public function updateProfileInformation(): void
     {
@@ -36,15 +41,29 @@ new #[Title('Profile settings')] class extends Component {
             $this->email = Str::lower($this->email);
         }
 
-        $validated = $this->validate($this->profileRules($user->id));
+        $rules = $this->profileRules($user->id);
 
-        $user->fill($validated);
+        if ($this->isChangingEmail()) {
+            $rules['current_password'] = $this->currentPasswordRules();
+        }
+
+        try {
+            $validated = $this->validate($rules);
+        } catch (ValidationException $e) {
+            $this->reset('current_password');
+
+            throw $e;
+        }
+
+        $user->fill(Arr::only($validated, ['name', 'email']));
 
         if ($user->isDirty('email')) {
             $user->email_verified_at = null;
         }
 
         $user->save();
+
+        $this->reset('current_password');
 
         Flux::toast(variant: 'success', text: __('Profile updated.'));
     }
@@ -67,6 +86,15 @@ new #[Title('Profile settings')] class extends Component {
         Session::flash('status', 'verification-link-sent');
     }
 
+    /**
+     * Whether saving would change the address the user signs in with.
+     */
+    #[Computed]
+    public function isChangingEmail(): bool
+    {
+        return (config('fortify.lowercase_usernames') ? Str::lower($this->email) : $this->email) !== Auth::user()->email;
+    }
+
     #[Computed]
     public function hasUnverifiedEmail(): bool
     {
@@ -84,7 +112,7 @@ new #[Title('Profile settings')] class extends Component {
             <flux:input wire:model="name" :label="__('Name')" type="text" required autofocus autocomplete="name" />
 
             <div>
-                <flux:input wire:model="email" :label="__('Email')" type="email" required autocomplete="email" />
+                <flux:input wire:model.live.blur="email" :label="__('Email')" type="email" required autocomplete="email" />
 
                 @if ($this->hasUnverifiedEmail)
                     <div>
@@ -104,6 +132,18 @@ new #[Title('Profile settings')] class extends Component {
                     </div>
                 @endif
             </div>
+
+            @if ($this->isChangingEmail)
+                <flux:input
+                    wire:model="current_password"
+                    :label="__('Current password')"
+                    :description="__('Enter your password to change your email address.')"
+                    type="password"
+                    required
+                    autocomplete="current-password"
+                    viewable
+                />
+            @endif
 
             <div class="flex items-center gap-4">
                 <div class="flex items-center justify-end">

@@ -216,6 +216,7 @@ class CommentPostedNotificationTest extends TestCase
             'task trashed' => ['trashed'],
             'comment trashed' => ['comment-trashed'],
             'recipient deactivated' => ['deactivated'],
+            'recipient email unverified' => ['unverified'],
             'recipient removed from the project' => ['removed'],
         ];
     }
@@ -234,6 +235,7 @@ class CommentPostedNotificationTest extends TestCase
             'trashed' => $task->delete(),
             'comment-trashed' => $comment->delete(),
             'deactivated' => $client->forceFill(['deactivated_at' => now()])->save(),
+            'unverified' => $client->forceFill(['email_verified_at' => null])->save(),
             'removed' => $project->members()->detach($client),
         };
         $notification = unserialize($queued);

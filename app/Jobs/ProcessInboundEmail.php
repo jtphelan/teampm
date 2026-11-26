@@ -34,10 +34,12 @@ use Illuminate\Validation\ValidationException;
  * Turns a stored Postmark inbound payload into a comment, or records why it was ignored or rejected.
  *
  * Checks run in order: auto-replies and loops are ignored; then the reply address is found and parsed, its user must
- * exist and be active, the signature must verify, the From address must be the user's, the task must exist in the
- * address's project and be visible to them, and they must be allowed to comment on the side. Only the text body is
- * used, escaped. Unknown senders and bad signatures are dropped silently; a known user who is turned away gets a
- * notice at their registered address, at most once an hour.
+ * exist and be active, the signature must verify, the user's email must be verified, the From address must be the
+ * user's and pass the receiving server's sender authentication, the task must exist in the address's project and be
+ * visible to them, they must be allowed to comment on the side, and they must not have posted too many emailed replies
+ * on the task in the last hour. Only the text body is used, escaped. Unknown senders, bad signatures, unverified
+ * addresses, failed sender authentication and rate-limited replies are dropped silently (no backscatter); a known user
+ * who is turned away for another reason gets a notice at their registered address, at most once an hour.
  */
 #[Tries(5)]
 #[Backoff(10, 60, 300)]
@@ -57,7 +59,11 @@ class ProcessInboundEmail implements ShouldBeUnique, ShouldQueue
 
     public const string REASON_INVALID_SIGNATURE = 'invalid_signature';
 
+    public const string REASON_UNVERIFIED_EMAIL = 'unverified_email';
+
     public const string REASON_SENDER_MISMATCH = 'sender_mismatch';
+
+    public const string REASON_SENDER_NOT_AUTHENTICATED = 'sender_not_authenticated';
 
     public const string REASON_TASK_UNAVAILABLE = 'task_unavailable';
 
@@ -69,10 +75,17 @@ class ProcessInboundEmail implements ShouldBeUnique, ShouldQueue
 
     public const string REASON_EMPTY = 'empty';
 
+    public const string REASON_RATE_LIMITED = 'rate_limited';
+
     /**
      * The most files one reply may attach.
      */
     public const int MAX_ATTACHMENTS = 10;
+
+    /**
+     * The most emailed replies one user may post on one task per hour.
+     */
+    public const int MAX_REPLIES_PER_TASK_PER_HOUR = 20;
 
     /**
      * The disk the webhook stores payloads on.
@@ -178,8 +191,16 @@ class ProcessInboundEmail implements ShouldBeUnique, ShouldQueue
 
         $email->user()->associate($user);
 
+        if (! $user->hasVerifiedEmail()) {
+            return $this->finish($email, InboundEmailStatus::Rejected, self::REASON_UNVERIFIED_EMAIL);
+        }
+
         if (Str::lower($this->sender($payload)) !== Str::lower(trim($user->email))) {
             return $this->finish($email, InboundEmailStatus::Rejected, self::REASON_SENDER_MISMATCH, $user);
+        }
+
+        if (! $this->isSenderAuthenticated($payload)) {
+            return $this->finish($email, InboundEmailStatus::Rejected, self::REASON_SENDER_NOT_AUTHENTICATED);
         }
 
         $task = Task::query()->withTrashed()->find($address->taskId);
@@ -192,6 +213,12 @@ class ProcessInboundEmail implements ShouldBeUnique, ShouldQueue
 
         if (Gate::forUser($user)->denies('create', [Comment::class, $task, $address->side])) {
             return $this->finish($email, InboundEmailStatus::Rejected, self::REASON_SIDE_NOT_ALLOWED, $user);
+        }
+
+        $rateLimitKey = 'inbound-email-replies:'.$user->getKey().':'.$task->getKey();
+
+        if (RateLimiter::tooManyAttempts($rateLimitKey, self::MAX_REPLIES_PER_TASK_PER_HOUR)) {
+            return $this->finish($email, InboundEmailStatus::Rejected, self::REASON_RATE_LIMITED);
         }
 
         $files = $this->attachments($payload);
@@ -224,6 +251,8 @@ class ProcessInboundEmail implements ShouldBeUnique, ShouldQueue
                 ? self::REASON_ATTACHMENT_TOO_LARGE
                 : self::REASON_EMPTY, $user);
         }
+
+        RateLimiter::hit($rateLimitKey, 3600);
 
         return $this->finish($email, InboundEmailStatus::Processed);
     }
@@ -306,6 +335,107 @@ class ProcessInboundEmail implements ShouldBeUnique, ShouldQueue
         }
 
         return $headers;
+    }
+
+    /**
+     * Whether the receiving mail server's sender authentication vouches for the From address.
+     *
+     * The verdict is read from the payload's Headers: the topmost Authentication-Results header (RFC 8601), which the
+     * receiving server prepends above any copies already in the message, or, when there is none, the topmost
+     * Received-SPF header (RFC 7208). An explicit failure always rejects: dmarc=fail, or dkim=fail or spf=fail without
+     * any dkim=pass, or, with no Authentication-Results header, a Received-SPF result of Fail or SoftFail.
+     *
+     * With services.postmark.inbound.require_sender_authentication off (the default) everything else is accepted. With
+     * it on, the reply also needs dmarc=pass or a dkim=pass whose signing domain (header.d, or the domain of header.i)
+     * is aligned with the From domain, so a reply without an Authentication-Results header is rejected.
+     *
+     * Postmark's exact inbound headers have to be confirmed against a real inbound email in production (the Headers
+     * array of the message's JSON in Postmark's inbound activity) before relying on this: whether its servers add their
+     * own Authentication-Results header and which results it carries. Only turn the strict mode on once that header is
+     * known to be Postmark's own, because a sender can put any header in the message they send.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    private function isSenderAuthenticated(array $payload): bool
+    {
+        $headers = $this->headers($payload);
+        $requiresPass = (bool) config('services.postmark.inbound.require_sender_authentication');
+        $authenticationResults = $headers['authentication-results'][0] ?? null;
+
+        if ($authenticationResults === null) {
+            $receivedSpf = Str::lower(trim($headers['received-spf'][0] ?? ''));
+
+            return ! Str::startsWith($receivedSpf, ['fail', 'softfail']) && ! $requiresPass;
+        }
+
+        $results = collect($this->authenticationResults($authenticationResults));
+        $reports = fn (string $method, string $result): bool => $results->contains(
+            fn (array $entry): bool => $entry['method'] === $method && $entry['result'] === $result,
+        );
+
+        if ($reports('dmarc', 'fail') || (! $reports('dkim', 'pass') && ($reports('dkim', 'fail') || $reports('spf', 'fail')))) {
+            return false;
+        }
+
+        if (! $requiresPass || $reports('dmarc', 'pass')) {
+            return true;
+        }
+
+        $fromDomain = Str::lower(Str::afterLast($this->sender($payload), '@'));
+
+        return $results->contains(fn (array $entry): bool => $entry['method'] === 'dkim'
+            && $entry['result'] === 'pass'
+            && $this->isAlignedDomain($entry['domain'], $fromDomain));
+    }
+
+    /**
+     * The method results ("dkim=pass header.d=example.com") of an Authentication-Results header value, with each
+     * result's signing domain. Comments in parentheses are dropped, and segments without a result (the authserv-id)
+     * are skipped.
+     *
+     * @return list<array{method: string, result: string, domain: string}>
+     */
+    private function authenticationResults(string $header): array
+    {
+        do {
+            $header = (string) preg_replace('/\([^()]*\)/', ' ', $header, -1, $replaced);
+        } while ($replaced > 0);
+
+        $results = [];
+
+        foreach (explode(';', Str::lower($header)) as $segment) {
+            if (preg_match('/^\s*([a-z0-9_.-]+)\s*=\s*([a-z]+)/', $segment, $result) !== 1) {
+                continue;
+            }
+
+            preg_match('/\bheader\.d\s*=\s*([a-z0-9_.-]+)/', $segment, $signingDomain);
+            preg_match('/\bheader\.i\s*=\s*\S*@([a-z0-9_.-]+)/', $segment, $signingIdentity);
+
+            $results[] = [
+                'method' => $result[1],
+                'result' => $result[2],
+                'domain' => $signingDomain[1] ?? $signingIdentity[1] ?? '',
+            ];
+        }
+
+        return $results;
+    }
+
+    /**
+     * Relaxed DMARC alignment, approximated without the public suffix list: the domains are equal, or one is a
+     * subdomain of the other.
+     */
+    private function isAlignedDomain(string $signingDomain, string $fromDomain): bool
+    {
+        $signingDomain = trim($signingDomain, '.');
+
+        if ($signingDomain === '' || $fromDomain === '') {
+            return false;
+        }
+
+        return $signingDomain === $fromDomain
+            || Str::endsWith($fromDomain, '.'.$signingDomain)
+            || Str::endsWith($signingDomain, '.'.$fromDomain);
     }
 
     /**

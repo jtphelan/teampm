@@ -49,12 +49,14 @@ abstract class TaskMailNotification extends Notification implements ShouldQueue
     }
 
     /**
-     * Re-check at send time that the recipient is still active and can still see this side of the task.
+     * Re-check at send time that the recipient is still active, has verified the address the mail goes to, and can
+     * still see this side of the task.
      */
     public function shouldSend(object $notifiable, string $channel): bool
     {
         return $notifiable instanceof User
             && $notifiable->isActive()
+            && $notifiable->hasVerifiedEmail()
             && Gate::forUser($notifiable)->allows('viewSide', [$this->task, $this->side]);
     }
 

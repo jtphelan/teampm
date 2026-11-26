@@ -97,8 +97,8 @@ new #[Title('People')] class extends Component
             ->with('company')
             ->where('type', UserType::tryFrom($this->tab) ?? UserType::Client)
             ->when($this->search !== '', fn ($query) => $query->where(fn ($query) => $query
-                ->whereLike('name', '%'.$this->search.'%')
-                ->orWhereLike('email', '%'.$this->search.'%')))
+                ->whereContains('name', $this->search)
+                ->orWhereContains('email', $this->search)))
             ->orderByRaw('deactivated_at is not null')
             ->orderBy('name')
             ->paginate(25);
@@ -113,7 +113,7 @@ new #[Title('People')] class extends Component
         return Invitation::query()
             ->with(['company', 'invitedBy'])
             ->whereNull('accepted_at')
-            ->when($this->search !== '', fn ($query) => $query->whereLike('email', '%'.$this->search.'%'))
+            ->when($this->search !== '', fn ($query) => $query->whereContains('email', $this->search))
             ->latest()
             ->paginate(25);
     }

@@ -12,7 +12,8 @@ use Illuminate\Support\Facades\Auth;
 /**
  * Signs in as a seeded user of the given role, for switching roles quickly in local development.
  *
- * The route is only registered in the local environment; the controller refuses to run anywhere else as well.
+ * The route is only registered when isEnabled() (the local environment with DEV_LOGIN_ENABLED=true); the controller
+ * refuses to run otherwise as well.
  */
 class DevLoginController extends Controller
 {
@@ -27,9 +28,17 @@ class DevLoginController extends Controller
         'sub' => [UserType::Subcontractor, 'sub@teampm.test'],
     ];
 
+    /**
+     * Whether development sign-in is available: only in the local environment, and only when explicitly turned on.
+     */
+    public static function isEnabled(): bool
+    {
+        return app()->environment('local') && config('app.dev_login') === true;
+    }
+
     public function __invoke(Request $request, string $role): RedirectResponse
     {
-        abort_unless(app()->environment('local') && array_key_exists($role, self::ROLES), 404);
+        abort_unless(self::isEnabled() && array_key_exists($role, self::ROLES), 404);
 
         [$type, $preferredEmail] = self::ROLES[$role];
 

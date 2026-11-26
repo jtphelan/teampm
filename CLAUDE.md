@@ -132,7 +132,7 @@ Local dev runs on **DDEV**: https://teampm.ddev.site, MySQL 8.4, Mailpit at http
 - `client@teampm.test`
 - `sub@teampm.test`
 
-In the `local` environment, `GET /dev/login/{admin|client|sub}` signs you in as that user, so you can switch roles quickly.
+In the `local` environment with `DEV_LOGIN_ENABLED=true` (set in your `.env`; `composer worktree:setup` sets it), `GET /dev/login/{admin|client|sub}` signs you in as that user, so you can switch roles quickly.
 
 ## Browser testing with Chrome DevTools MCP
 

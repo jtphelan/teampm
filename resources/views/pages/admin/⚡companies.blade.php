@@ -50,7 +50,7 @@ new #[Title('Companies')] class extends Component
                 'users as clients_count' => fn ($query) => $query->where('type', UserType::Client),
                 'projects',
             ])
-            ->when($this->search !== '', fn ($query) => $query->whereLike('name', '%'.$this->search.'%'))
+            ->when($this->search !== '', fn ($query) => $query->whereContains('name', $this->search))
             ->orderByRaw('archived_at is not null')
             ->orderBy('name')
             ->paginate(25);

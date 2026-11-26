@@ -3,6 +3,7 @@
 namespace Tests\Feature\Actions\Tasks;
 
 use App\Actions\Tasks\MoveTask;
+use App\Actions\Tasks\SyncTaskAssignees;
 use App\Enums\UserType;
 use App\Events\TaskUpdated;
 use App\Models\Project;
@@ -54,6 +55,26 @@ class MoveTaskTest extends TestCase
         Event::assertDispatched(TaskUpdated::class, fn (TaskUpdated $event): bool => $event->task->is($moving)
             && $event->actor->is($admin)
             && $event->changes === ['task_list_id' => ['from' => $fromList->id, 'to' => $toList->id]]);
+    }
+
+    public function test_moving_into_a_list_hidden_from_clients_unassigns_the_client_assignee(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $hiddenList = TaskList::factory()->for($project)->hiddenFromClients()->create();
+        $client = $this->userOfType(UserType::Client, $project);
+        $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
+        $admin = User::factory()->admin()->create();
+        $task->assignees()->attach([$client->id, $subcontractor->id]);
+
+        app(MoveTask::class)->handle($admin, $task, $hiddenList, 0);
+
+        $this->assertSame([$subcontractor->id], $task->assignees()->pluck('users.id')->all());
+
+        $result = app(SyncTaskAssignees::class)->handle($admin, $task->refresh(), [$subcontractor->id, $admin->id]);
+
+        $this->assertSame([$admin->id], $result['attached']);
+        $this->assertEqualsCanonicalizing([$subcontractor->id, $admin->id], $task->assignees()->pluck('users.id')->all());
     }
 
     public function test_a_position_past_the_end_puts_the_task_last(): void

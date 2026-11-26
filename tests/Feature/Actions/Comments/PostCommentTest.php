@@ -112,6 +112,57 @@ class PostCommentTest extends TestCase
         }
     }
 
+    public function test_rejects_web_comments_past_the_per_author_limit_until_the_window_passes(): void
+    {
+        Event::fake([CommentPosted::class]);
+        $this->freezeTime();
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $client = $this->userOfType(UserType::Client, $project);
+        $otherClient = $this->userOfType(UserType::Client, $project);
+
+        foreach (range(1, PostComment::WEB_COMMENTS_PER_WINDOW) as $number) {
+            app(PostComment::class)->handle($client, $task, Side::Client, "<p>Comment {$number}</p>");
+        }
+
+        try {
+            app(PostComment::class)->handle($client, $task, Side::Client, '<p>One too many</p>');
+            $this->fail('Expected the comment to be rate limited.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['body'], array_keys($exception->errors()));
+        }
+
+        app(PostComment::class)->handle($otherClient, $task, Side::Client, '<p>Someone else</p>');
+        $this->travel(PostComment::WEB_RATE_LIMIT_SECONDS + 1)->seconds();
+        app(PostComment::class)->handle($client, $task, Side::Client, '<p>Later</p>');
+
+        $this->assertSame(PostComment::WEB_COMMENTS_PER_WINDOW + 1, $task->comments()->where('author_id', $client->id)->count());
+        $this->assertDatabaseMissing('comments', ['body_text' => 'One too many']);
+    }
+
+    public function test_emailed_replies_are_not_held_to_the_web_comment_limit(): void
+    {
+        Event::fake([CommentPosted::class]);
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $client = $this->userOfType(UserType::Client, $project);
+
+        foreach (range(1, PostComment::WEB_COMMENTS_PER_WINDOW) as $number) {
+            app(PostComment::class)->handle($client, $task, Side::Client, "<p>Comment {$number}</p>");
+        }
+
+        $reply = app(PostComment::class)->handle(
+            $client,
+            $task,
+            Side::Client,
+            '<p>Emailed reply</p>',
+            source: CommentSource::Email,
+            inboundEmail: InboundEmail::factory()->create(),
+        );
+
+        $this->assertTrue($reply->exists);
+    }
+
     public function test_stores_uploaded_files_for_the_comments_side(): void
     {
         Storage::fake('attachments');

@@ -33,9 +33,12 @@ class InboundRejectedNotification extends Notification implements ShouldQueue
         return ['mail'];
     }
 
+    /**
+     * Only an active user's verified address is told.
+     */
     public function shouldSend(object $notifiable, string $channel): bool
     {
-        return $notifiable instanceof User && $notifiable->isActive();
+        return $notifiable instanceof User && $notifiable->isActive() && $notifiable->hasVerifiedEmail();
     }
 
     public function toMail(object $notifiable): MailMessage

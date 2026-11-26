@@ -3,8 +3,7 @@
 namespace App\Actions\TaskLists;
 
 use App\Actions\TaskLists\Concerns\InteractsWithTaskListFields;
-use App\Enums\UserType;
-use App\Models\Task;
+use App\Actions\Tasks\UnassignHiddenAssignees;
 use App\Models\TaskList;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
@@ -17,6 +16,8 @@ use Illuminate\Validation\ValidationException;
 class UpdateTaskList
 {
     use InteractsWithTaskListFields;
+
+    public function __construct(private UnassignHiddenAssignees $unassignHiddenAssignees) {}
 
     /**
      * Change a list's name, description or hidden flags, returning each field that actually changed with its previous
@@ -64,35 +65,9 @@ class UpdateTaskList
                 fn (array $change): bool => $change['to'] === true,
             ));
 
-            $this->unassignUsersHiddenFrom($list, $newlyHiddenFlags);
+            $this->unassignHiddenAssignees->fromListTasks($list, $newlyHiddenFlags);
         });
 
         return $diff;
-    }
-
-    /**
-     * Unassign the users of every type the given flags hide the list from, on all of its tasks (trashed ones too, so
-     * restoring a task can't bring back an assignee who can't view it).
-     *
-     * @param  list<string>  $hiddenFlags
-     */
-    private function unassignUsersHiddenFrom(TaskList $list, array $hiddenFlags): void
-    {
-        $hiddenTypes = array_values(array_map(
-            fn (UserType $type): string => $type->value,
-            array_filter(
-                UserType::cases(),
-                fn (UserType $type): bool => in_array($type->hiddenFlagColumn(), $hiddenFlags, true),
-            ),
-        ));
-
-        if ($hiddenTypes === []) {
-            return;
-        }
-
-        (new Task)->assignees()->newPivotStatement()
-            ->whereIn('task_id', Task::withTrashed()->where('task_list_id', $list->getKey())->select('id'))
-            ->whereIn('user_id', User::query()->whereIn('type', $hiddenTypes)->select('id'))
-            ->delete();
     }
 }

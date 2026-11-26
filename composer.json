@@ -60,6 +60,7 @@
             "Composer\\Config::disableProcessTimeout",
             "@php -r \"\\$main = dirname(trim((string) shell_exec('git rev-parse --path-format=absolute --git-common-dir'))); if (! file_exists('auth.json') && file_exists(\\$main.'/auth.json')) { copy(\\$main.'/auth.json', 'auth.json'); }\"",
             "@php -r \"file_exists('.env') || copy('.env.example', '.env');\"",
+            "@php -r \"\\$env = preg_replace('/^DEV_LOGIN_ENABLED=.*/m', 'DEV_LOGIN_ENABLED=true', (string) file_get_contents('.env'), -1, \\$count); file_put_contents('.env', \\$count > 0 ? \\$env : rtrim(\\$env).PHP_EOL.'DEV_LOGIN_ENABLED=true'.PHP_EOL);\"",
             "composer install --no-interaction",
             "@php artisan key:generate --ansi",
             "@php -r \"file_exists('database/database.sqlite') || touch('database/database.sqlite');\"",

@@ -45,7 +45,10 @@ class UpdateTask
      */
     private const array VISIBILITY_FIELDS = ['hidden_from_clients', 'hidden_from_subcontractors', 'task_list_id'];
 
-    public function __construct(private SanitizeHtml $sanitizeHtml) {}
+    public function __construct(
+        private SanitizeHtml $sanitizeHtml,
+        private UnassignHiddenAssignees $unassignHiddenAssignees,
+    ) {}
 
     /**
      * Change task fields, returning each field that actually changed with its previous and new value. Every field
@@ -113,7 +116,7 @@ class UpdateTask
             $task->save();
 
             if (array_intersect(array_keys($diff), self::VISIBILITY_FIELDS) !== []) {
-                $this->unassignUsersWhoCanNoLongerView($task);
+                $this->unassignHiddenAssignees->fromTask($task);
             }
         });
 
@@ -174,19 +177,5 @@ class UpdateTask
         $day = fn (mixed $date): ?string => $date instanceof DateTimeInterface ? $date->format('Y-m-d') : null;
 
         return $day($current) === $day($value);
-    }
-
-    /**
-     * Assignees must always be able to view the task; drop the ones a visibility change has hidden it from.
-     */
-    private function unassignUsersWhoCanNoLongerView(Task $task): void
-    {
-        $hiddenFrom = $task->assignees()
-            ->get()
-            ->reject(fn (User $assignee): bool => Gate::forUser($assignee)->allows('view', $task));
-
-        if ($hiddenFrom->isNotEmpty()) {
-            $task->assignees()->detach($hiddenFrom->modelKeys());
-        }
     }
 }

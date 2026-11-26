@@ -1,0 +1,79 @@
+{
+  "FromName": "Reply Sender",
+  "MessageStream": "inbound",
+  "From": "sender@example.com",
+  "FromFull": {
+    "Email": "sender@example.com",
+    "Name": "Reply Sender",
+    "MailboxHash": ""
+  },
+  "To": "\"TeamPM\" <reply-address@reply.teampm.test>",
+  "ToFull": [
+    {
+      "Email": "reply-address@reply.teampm.test",
+      "Name": "TeamPM",
+      "MailboxHash": ""
+    }
+  ],
+  "Cc": "",
+  "CcFull": [],
+  "Bcc": "",
+  "BccFull": [],
+  "OriginalRecipient": "reply-address@reply.teampm.test",
+  "Subject": "Re: [Website Redesign] Homepage wireframes",
+  "MessageID": "73e6d360-66eb-11e1-8e72-a8904824019b",
+  "ReplyTo": "",
+  "MailboxHash": "",
+  "Date": "Thu, 26 Nov 2026 09:15:00 -0600",
+  "TextBody": "Sounds good, thanks!\nWe will send the photos on Friday.\n\nOn Wed, Nov 25, 2026 at 4:02 PM TeamPM <reply-address@reply.teampm.test> wrote:\n> — Reply above this line to comment —\n>\n> Avery Admin commented on Homepage wireframes in Website Redesign:\n>\n> Could you send the photography this week?\n",
+  "HtmlBody": "<div dir=\"ltr\">Sounds good, thanks!<br>We will send the photos on Friday.</div><br><div class=\"gmail_quote\"><div dir=\"ltr\" class=\"gmail_attr\">On Wed, Nov 25, 2026 at 4:02 PM TeamPM &lt;reply-address@reply.teampm.test&gt; wrote:<br></div><blockquote class=\"gmail_quote\">— Reply above this line to comment —</blockquote></div>",
+  "StrippedTextReply": "Sounds good, thanks!\nWe will send the photos on Friday.",
+  "Tag": "",
+  "Headers": [
+    {
+      "Name": "Return-Path",
+      "Value": "<sender@example.com>"
+    },
+    {
+      "Name": "Received",
+      "Value": "by p-pm-inboundg02a-aws-useast1a.inbound.postmarkapp.com (Postfix, from userid 996) id 8ED1A453CA4; Thu, 26 Nov 2026 15:15:00 +0000 (UTC)"
+    },
+    {
+      "Name": "X-Spam-Checker-Version",
+      "Value": "SpamAssassin 3.4.0 (2014-02-07) on p-pm-inboundg02a-aws-useast1a"
+    },
+    {
+      "Name": "X-Spam-Status",
+      "Value": "No"
+    },
+    {
+      "Name": "X-Spam-Score",
+      "Value": "-0.1"
+    },
+    {
+      "Name": "X-Spam-Tests",
+      "Value": "DKIM_SIGNED,DKIM_VALID,DKIM_VALID_AU,SPF_PASS"
+    },
+    {
+      "Name": "Received-SPF",
+      "Value": "pass (example.com: Sender is authorized to use 'sender@example.com' in 'mfrom' identity (mechanism 'include:_spf.example.com' matched)) receiver=p-pm-inboundg02a-aws-useast1a; identity=mailfrom; envelope-from=\"sender@example.com\"; helo=mail.example.com; client-ip=203.0.113.25"
+    },
+    {
+      "Name": "MIME-Version",
+      "Value": "1.0"
+    },
+    {
+      "Name": "Message-ID",
+      "Value": "<CAGXpo2WKfxHWZ5UFYCR3H_J9SNMG+5AXUovfEFL6DjWBJSyZaA@mail.example.com>"
+    },
+    {
+      "Name": "In-Reply-To",
+      "Value": "<task.1.c@reply.teampm.test>"
+    },
+    {
+      "Name": "References",
+      "Value": "<task.1.c@reply.teampm.test>"
+    }
+  ],
+  "Attachments": []
+}

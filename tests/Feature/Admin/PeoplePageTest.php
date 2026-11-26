@@ -1,0 +1,179 @@
+<?php
+
+namespace Tests\Feature\Admin;
+
+use App\Enums\UserType;
+use App\Models\Company;
+use App\Models\Invitation;
+use App\Models\Project;
+use App\Models\User;
+use App\Notifications\InvitationNotification;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
+use Livewire\Livewire;
+use Tests\TestCase;
+
+class PeoplePageTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Notification::fake([InvitationNotification::class]);
+    }
+
+    public function test_each_tab_lists_only_its_user_type(): void
+    {
+        User::factory()->client()->create(['name' => 'Casey Client']);
+        User::factory()->subcontractor()->deactivated()->create(['name' => 'Sam Sub']);
+        Invitation::factory()->create(['email' => 'pending@example.com']);
+        Invitation::factory()->accepted()->create(['email' => 'accepted@example.com']);
+
+        $page = Livewire::actingAs(User::factory()->admin()->create(['name' => 'Avery Admin']))
+            ->test('pages::admin.people')
+            ->assertSee('Casey Client')
+            ->assertDontSee('Sam Sub');
+
+        $page->set('tab', 'subcontractor')
+            ->assertSeeInOrder(['Sam Sub', __('Deactivated')])
+            ->assertDontSee('Casey Client');
+
+        $page->set('tab', 'admin')
+            ->assertSee('Avery Admin')
+            ->assertDontSee('Sam Sub');
+
+        $page->set('tab', 'invitations')
+            ->assertSee('pending@example.com')
+            ->assertDontSee('accepted@example.com');
+    }
+
+    public function test_search_matches_names_and_emails(): void
+    {
+        User::factory()->client()->create(['name' => 'Casey Client', 'email' => 'casey@acme.test']);
+        User::factory()->client()->create(['name' => 'Jordan Client', 'email' => 'jordan@globex.test']);
+
+        Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.people')
+            ->set('search', 'globex')
+            ->assertSee('Jordan Client')
+            ->assertDontSee('Casey Client');
+    }
+
+    public function test_admin_invites_a_client_to_their_companys_project(): void
+    {
+        $project = Project::factory()->create();
+
+        Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.people')
+            ->call('openInvitation')
+            ->set('inviteEmail', 'casey@example.com')
+            ->set('inviteType', UserType::Client->value)
+            ->set('inviteCompanyId', (string) $project->company_id)
+            ->set('inviteProjectIds', [(string) $project->id])
+            ->call('invite')
+            ->assertHasNoErrors()
+            ->assertSet('tab', 'invitations')
+            ->assertSee('casey@example.com');
+
+        $invitation = Invitation::query()->sole();
+        $this->assertSame(UserType::Client, $invitation->type);
+        $this->assertSame($project->company_id, $invitation->company_id);
+        $this->assertSame([$project->id], $invitation->project_ids);
+        Notification::assertSentOnDemandTimes(InvitationNotification::class, 1);
+    }
+
+    public function test_inviting_a_client_without_a_company_shows_the_company_error(): void
+    {
+        Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.people')
+            ->call('openInvitation')
+            ->set('inviteEmail', 'casey@example.com')
+            ->set('inviteType', UserType::Client->value)
+            ->call('invite')
+            ->assertHasErrors('company')
+            ->assertSee(__('Choose the client’s company.'));
+
+        $this->assertDatabaseCount('invitations', 0);
+    }
+
+    public function test_switching_the_company_clears_the_chosen_projects(): void
+    {
+        $project = Project::factory()->create();
+
+        Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.people')
+            ->set('inviteType', UserType::Client->value)
+            ->set('inviteCompanyId', (string) $project->company_id)
+            ->set('inviteProjectIds', [(string) $project->id])
+            ->set('inviteCompanyId', (string) Company::factory()->create()->id)
+            ->assertSet('inviteProjectIds', []);
+    }
+
+    public function test_admin_moves_a_client_to_another_company_from_the_edit_modal(): void
+    {
+        $project = Project::factory()->create();
+        $client = User::factory()->client($project->company)->create();
+        $project->members()->attach($client);
+        $newCompany = Company::factory()->create();
+
+        Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.people')
+            ->call('edit', $client->id)
+            ->assertSet('editName', $client->name)
+            ->set('editCompanyId', (string) $newCompany->id)
+            ->call('saveEdit')
+            ->assertHasNoErrors();
+
+        $this->assertSame($newCompany->id, $client->fresh()?->company_id);
+        $this->assertDatabaseMissing('project_user', ['project_id' => $project->id, 'user_id' => $client->id]);
+    }
+
+    public function test_admin_deactivates_and_reactivates_a_person_after_confirming(): void
+    {
+        $subcontractor = User::factory()->subcontractor()->create();
+
+        $page = Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.people')
+            ->call('confirmStatusChange', $subcontractor->id)
+            ->assertSee(__('Deactivate :name?', ['name' => $subcontractor->name]))
+            ->call('changeStatus');
+
+        $this->assertFalse($subcontractor->fresh()?->isActive());
+
+        $page->call('confirmStatusChange', $subcontractor->id)->call('changeStatus');
+
+        $this->assertTrue($subcontractor->fresh()?->isActive());
+    }
+
+    public function test_an_admin_cannot_start_deactivating_themselves(): void
+    {
+        $admin = User::factory()->admin()->create();
+
+        Livewire::actingAs($admin)
+            ->test('pages::admin.people')
+            ->call('confirmStatusChange', $admin->id)
+            ->assertForbidden();
+    }
+
+    public function test_admin_resends_and_revokes_a_pending_invitation(): void
+    {
+        $invitation = Invitation::factory()->subcontractor()->create(['email' => 'sam@example.com']);
+        $originalHash = $invitation->token_hash;
+
+        $page = Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.people')
+            ->set('tab', 'invitations')
+            ->call('resendInvitation', $invitation->id);
+
+        $this->assertNotSame($originalHash, $invitation->fresh()?->token_hash);
+        Notification::assertSentOnDemandTimes(InvitationNotification::class, 1);
+
+        $page->call('confirmRevocation', $invitation->id)
+            ->call('revokeInvitation')
+            ->assertDontSee('sam@example.com');
+
+        $this->assertModelMissing($invitation);
+    }
+}

@@ -8,12 +8,13 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 /*
  * Forge-style breadcrumb switcher for the top bar: Project / Task list / Task, each a link plus a dropdown of its
- * siblings. Sibling lists always go through the visibleTo scopes and are capped; past a dozen the dropdown becomes a
+ * siblings. Project sub-pages (Files) pass a section instead, shown as a plain link after the project. Sibling lists always go through the visibleTo scopes and are capped; past a dozen the dropdown becomes a
  * searchable flux:command. Task items carry data-task-link, so the task panel opens them in place.
  *
  * Listens for task-panel-opened {taskId} (shows that task and its list) and task-panel-closed (drops the task segment
@@ -32,11 +33,32 @@ new class extends Component
 
     public ?Task $task = null;
 
-    public function mount(Project $project, ?TaskList $taskList = null, ?Task $task = null): void
+    /**
+     * The project sub-page shown after the project: 'files', or null on the project's task pages.
+     */
+    #[Locked]
+    public ?string $section = null;
+
+    public function mount(Project $project, ?TaskList $taskList = null, ?Task $task = null, ?string $section = null): void
     {
         $this->project = $project;
         $this->taskList = $taskList;
         $this->task = $task;
+        $this->section = $section;
+    }
+
+    /**
+     * The section segment's label and link, if the page is a project sub-page.
+     *
+     * @return array{label: string, href: string}|null
+     */
+    #[Computed]
+    public function sectionLink(): ?array
+    {
+        return match ($this->section) {
+            'files' => ['label' => __('Files'), 'href' => route('projects.files', $this->project)],
+            default => null,
+        };
     }
 
     #[On('task-panel-opened')]
@@ -183,6 +205,7 @@ new class extends Component
     $currentTask = $this->currentTask;
     $currentList = $this->currentList;
     $items = $this->switcherItems;
+    $sectionLink = $this->sectionLink;
 @endphp
 
 <nav aria-label="{{ __('Breadcrumb') }}" class="flex min-w-0 items-center gap-1 text-sm" data-test="breadcrumbs">
@@ -195,6 +218,14 @@ new class extends Component
             :items="$items['projects']"
         />
     </div>
+
+    @if ($sectionLink)
+        <span class="shrink-0 text-zinc-300 dark:text-zinc-600" aria-hidden="true">/</span>
+
+        <div class="flex min-w-0 items-center gap-0.5" data-segment="section">
+            <flux:link :href="$sectionLink['href']" wire:navigate variant="subtle" class="truncate">{{ $sectionLink['label'] }}</flux:link>
+        </div>
+    @endif
 
     @if ($currentList)
         <span @class(['shrink-0 text-zinc-300 dark:text-zinc-600', 'max-sm:hidden' => $currentTask !== null]) aria-hidden="true">/</span>

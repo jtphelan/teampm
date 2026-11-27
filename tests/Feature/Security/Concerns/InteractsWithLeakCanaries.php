@@ -37,9 +37,9 @@ trait InteractsWithLeakCanaries
 
     /**
      * Seed one realistic project with both sides filled in, and plant the canaries of LeakCanaryProject in it: both
-     * descriptions, comments and files on each side, transfers both ways, tasks and lists hidden from each side, a
-     * trashed task, a deleted comment, time and timers of two subcontractors, notifications for hidden comments, and a
-     * project of another company. Freezes time and fakes the attachments disk.
+     * descriptions, comments and files on each side, project files for each audience, transfers both ways, tasks and
+     * lists hidden from each side, a trashed task, a deleted comment, time and timers of two subcontractors,
+     * notifications for hidden comments, and a project of another company. Freezes time and fakes the attachments disk.
      */
     protected function seedLeakCanaryProject(): LeakCanaryProject
     {
@@ -167,6 +167,16 @@ trait InteractsWithLeakCanaries
             $attachments[$name] = $this->canaryAttachment($name, $task, $audience, $uploader, $comment);
         }
 
+        foreach ([
+            ['CLIENTSECRET-PROJECT-FILE.pdf', $project, AttachmentAudience::Client, 'Contracts'],
+            ['SUBSECRET-PROJECT-FILE.pdf', $project, AttachmentAudience::Subcontractor, 'Build notes'],
+            ['ADMINSONLY-PROJECT-FILE-SECRET.pdf', $project, AttachmentAudience::AdminsOnly, null],
+            ['Project brief.pdf', $project, AttachmentAudience::Both, null],
+            ['FOREIGN-FILE-SECRET-PROJECT-FILE.pdf', $foreignProject, AttachmentAudience::Both, null],
+        ] as [$name, $fileProject, $audience, $folder]) {
+            $attachments[$name] = $this->canaryProjectFile($name, $fileProject, $audience, $admin, $folder);
+        }
+
         TimeEntry::factory()->for($subcontractor)->for($sharedTask)->create(['minutes' => 827, 'description' => 'SUBSECRET-ENTRY: slider build']);
         TimeEntry::factory()->for($subcontractor)->for($taskHiddenFromSubcontractors)->create(['minutes' => 95, 'description' => 'SUBSECRET-ENTRY-ON-HIDDEN-TASK']);
         $otherSubcontractorEntry = TimeEntry::factory()->for($otherSubcontractor)->for($sharedTask)->create(['minutes' => 1003, 'description' => 'SUB2-ENTRY-SECRET']);
@@ -243,6 +253,18 @@ trait InteractsWithLeakCanaries
             'side' => $side,
             'body' => '<p>'.e($text).'</p>',
             'body_text' => $text,
+        ]);
+    }
+
+    private function canaryProjectFile(string $name, Project $project, AttachmentAudience $audience, User $uploader, ?string $folder): Attachment
+    {
+        $path = 'projects/'.$project->id.'/'.Str::ulid();
+        Storage::disk('attachments')->put($path, 'contents of '.$name);
+
+        return Attachment::factory()->projectFile($project, $folder)->forAudience($audience)->for($uploader, 'uploader')->create([
+            'original_name' => $name,
+            'path' => $path,
+            'mime_type' => 'application/pdf',
         ]);
     }
 

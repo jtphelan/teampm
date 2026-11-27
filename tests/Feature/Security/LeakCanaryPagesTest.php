@@ -26,6 +26,7 @@ class LeakCanaryPagesTest extends TestCase
             'projects index, archived' => route('projects.index', ['archived' => 1]),
             'project page' => route('projects.show', $fixture->project),
             'project page, every task' => route('projects.show', [$fixture->project, 'incomplete' => 'false']),
+            'project files' => route('projects.files', $fixture->project),
         ];
 
         foreach ($fixture->visibleLists($viewer) as $list) {
@@ -135,6 +136,7 @@ class LeakCanaryPagesTest extends TestCase
             'foreign project' => route('projects.show', $fixture->foreignProject),
             'foreign list' => route('projects.task-lists.show', [$fixture->foreignProject, $fixture->foreignList]),
             'foreign task' => route('projects.tasks.show', [$fixture->foreignProject, $fixture->foreignTask]),
+            'foreign project files' => route('projects.files', $fixture->foreignProject),
             'time reports' => route('reports.time'),
             'time report export' => route('reports.time.export'),
         ];

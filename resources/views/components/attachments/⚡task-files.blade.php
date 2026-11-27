@@ -132,7 +132,7 @@ new class extends Component
         }
 
         return array_values(array_filter(
-            AttachmentAudience::cases(),
+            AttachmentAudience::forTasks(),
             fn (AttachmentAudience $audience): bool => Gate::allows('create', [Attachment::class, $task, $audience]),
         ));
     }
@@ -348,7 +348,7 @@ new class extends Component
                         @if ($showsAudience)
                             <flux:badge
                                 size="sm"
-                                :color="match ($file->audience) { AttachmentAudience::Client => 'blue', AttachmentAudience::Subcontractor => 'amber', AttachmentAudience::Both => 'zinc' }"
+                                :color="match ($file->audience) { AttachmentAudience::Client => 'blue', AttachmentAudience::Subcontractor => 'amber', AttachmentAudience::Both => 'zinc', AttachmentAudience::AdminsOnly => 'red' }"
                                 data-audience="{{ $file->audience->value }}"
                             >{{ $file->audience === AttachmentAudience::Both ? __('Both') : $file->audience->label() }}</flux:badge>
                         @endif

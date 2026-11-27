@@ -39,6 +39,7 @@ final class LeakCanaryProject
         'client comment transferred to the subcontractor side' => 'SUBSECRET-TRANSFER-COPY',
         'subcontractor comment file' => 'SUBSECRET-COMMENT-FILE',
         'subcontractor task file' => 'SUBSECRET-TASK-FILE',
+        'subcontractor project file' => 'SUBSECRET-PROJECT-FILE',
         'subcontractor name' => 'SUBSECRET-NAME',
         'subcontractor email' => 'zed.subsecret@studio.test',
         'other subcontractor name' => 'SUBSECRET-COLLEAGUE-NAME',
@@ -66,6 +67,7 @@ final class LeakCanaryProject
         'subcontractor comment transferred to the client side' => 'CLIENTSECRET-TRANSFER-COPY',
         'client comment file' => 'CLIENTSECRET-COMMENT-FILE',
         'client task file' => 'CLIENTSECRET-TASK-FILE',
+        'client project file' => 'CLIENTSECRET-PROJECT-FILE',
         'client name' => 'CLIENTSECRET-NAME',
         'client email' => 'quinn.clientsecret@northwind.test',
         'task hidden from subcontractors' => 'CLIENTSECRET-HIDDEN-TASK',
@@ -118,6 +120,7 @@ final class LeakCanaryProject
         'company the viewer does not belong to' => 'FOREIGN-COMPANY-SECRET',
         'task in a project the viewer is not a member of' => 'FOREIGN-TASK-SECRET',
         'file in a project the viewer is not a member of' => 'FOREIGN-FILE-SECRET',
+        'project file for admins only' => 'ADMINSONLY-PROJECT-FILE-SECRET',
         'transfer source link' => 'Transferred from',
         'transfer target link' => 'Transferred to',
         'transfer link action' => 'showComment(',
@@ -281,7 +284,8 @@ final class LeakCanaryProject
     }
 
     /**
-     * The other side's files, files on tasks hidden from the viewer, and files in another project.
+     * The other side's files (project files included), files on tasks hidden from the viewer, admin-only project files
+     * and files in another project.
      *
      * @return array<string, Attachment>
      */
@@ -290,13 +294,15 @@ final class LeakCanaryProject
         $this->assertNonAdmin($viewer);
 
         $hiddenNames = $viewer->isClient()
-            ? ['SUBSECRET-TASK-FILE.pdf', 'SUBSECRET-TASK-FILE-2.zip', 'SUBSECRET-COMMENT-FILE.pdf', 'SUBSECRET-HIDDEN-TASK-FILE.pdf']
-            : ['CLIENTSECRET-TASK-FILE.pdf', 'CLIENTSECRET-COMMENT-FILE.pdf', 'CLIENTSECRET-HIDDEN-TASK-FILE.pdf'];
+            ? ['SUBSECRET-TASK-FILE.pdf', 'SUBSECRET-TASK-FILE-2.zip', 'SUBSECRET-COMMENT-FILE.pdf', 'SUBSECRET-HIDDEN-TASK-FILE.pdf', 'SUBSECRET-PROJECT-FILE.pdf']
+            : ['CLIENTSECRET-TASK-FILE.pdf', 'CLIENTSECRET-COMMENT-FILE.pdf', 'CLIENTSECRET-HIDDEN-TASK-FILE.pdf', 'CLIENTSECRET-PROJECT-FILE.pdf'];
 
         return array_intersect_key($this->attachments, array_flip([
             ...$hiddenNames,
             'TRASHED-TASK-SECRET-FILE.pdf',
             'FOREIGN-FILE-SECRET.pdf',
+            'FOREIGN-FILE-SECRET-PROJECT-FILE.pdf',
+            'ADMINSONLY-PROJECT-FILE-SECRET.pdf',
         ]));
     }
 

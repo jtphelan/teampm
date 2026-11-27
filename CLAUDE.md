@@ -17,7 +17,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
   - Clients and subcontractors see only projects they're members of (`project_user`).
 - **Side** (`App\Enums\Side`): `Client` (code `c`) or `Subcontractor` (code `s`).
   - Admins have both sides, clients have `Client`, subcontractors have `Subcontractor`.
-  - Comments have one side. Attachments have an `audience`: Client, Subcontractor or Both.
+  - Comments have one side. Attachments have an `audience`: Client, Subcontractor or Both. Project files (and notebooks) may also be Admins only.
 - **Company**: a client company. Client users belong to one, and every project belongs to one.
 - **Hidden flags**: `hidden_from_clients` and `hidden_from_subcontractors`, on tasks and on task lists.
 - **Comment transfer**: an admin-only action that copies a comment into the other side's composer for editing before posting. It sets `comments.transferred_from_id`.
@@ -30,6 +30,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Tasks and lists | all | all in project, unless `hidden_from_clients` | all in project, unless `hidden_from_subcontractors` |
 | Client description, comments, files | yes | yes | **never** |
 | Sub description, comments, files | yes | **never** | yes |
+| Project files (`projects/{project}/files`) | all, including Admins only; upload and delete | audience Client or Both | audience Subcontractor or Both |
 | Unified comment feed | yes | no | no |
 | Status, priority, due date, tags, estimate | yes | yes | yes |
 | Logged time | all | **never** | own entries and own totals only |
@@ -86,6 +87,8 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 - Inbound mail arrives at `POST /webhooks/postmark/inbound` (basic auth, no web middleware). It is processed by the queued `ProcessInboundEmail` job, which creates the comment through `PostComment`.
 
 **Files:**
+- Every attachment has a `project_id`. Task files also have a `task_id` (kept in step by the model). Project files have none and may have a `folder`.
+- `AttachmentAudience::AdminsOnly` is for project files and notebooks only; task files use `AttachmentAudience::forTasks()`.
 - Use the `attachments` disk: local in dev and tests, Cloudflare R2 in production.
 - Downloads go through the `attachments.show` route, which authorizes and then redirects to a short-lived `temporaryUrl` with a forced download disposition.
 - Never put storage URLs in Livewire state or emails.

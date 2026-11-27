@@ -154,6 +154,10 @@ class ScopeMatchesPolicyTest extends TestCase
 
     private function populate(Project $project, User $admin): void
     {
+        foreach (AttachmentAudience::cases() as $audience) {
+            Attachment::factory()->projectFile($project)->recycle($admin)->forAudience($audience)->create();
+        }
+
         $lists = [
             TaskList::factory()->for($project)->create(),
             TaskList::factory()->for($project)->hiddenFromClients()->create(),

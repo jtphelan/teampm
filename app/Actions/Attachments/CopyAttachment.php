@@ -25,7 +25,7 @@ class CopyAttachment
      * source, and the actor becomes its uploader.
      *
      * @throws AuthorizationException when the actor can't view the file, or is not an admin (404)
-     * @throws InvalidArgumentException when the comment is on another task or side
+     * @throws InvalidArgumentException when the file is a project file, or the comment is on another task or side
      */
     public function handle(User $actor, Attachment $source, AttachmentAudience $audience, ?Comment $comment = null): Attachment
     {
@@ -36,7 +36,13 @@ class CopyAttachment
             Response::denyAsNotFound()->authorize();
         }
 
-        $gate->authorize('create', [Attachment::class, $source->task, $audience]);
+        $task = $source->task;
+
+        if ($task === null) {
+            throw new InvalidArgumentException('Only files on a task can be copied to another side.');
+        }
+
+        $gate->authorize('create', [Attachment::class, $task, $audience]);
 
         if ($comment !== null && ($comment->task_id !== $source->task_id || AttachmentAudience::forSide($comment->side) !== $audience)) {
             throw new InvalidArgumentException('A comment’s files must belong to its task and take its side.');

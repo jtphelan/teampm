@@ -16,7 +16,7 @@ class AttachmentAudienceTest extends TestCase
     public static function visibleAudiences(): array
     {
         return [
-            'admin' => [UserType::Admin, [AttachmentAudience::Client, AttachmentAudience::Subcontractor, AttachmentAudience::Both]],
+            'admin' => [UserType::Admin, [AttachmentAudience::Client, AttachmentAudience::Subcontractor, AttachmentAudience::Both, AttachmentAudience::AdminsOnly]],
             'client' => [UserType::Client, [AttachmentAudience::Client, AttachmentAudience::Both]],
             'subcontractor' => [UserType::Subcontractor, [AttachmentAudience::Subcontractor, AttachmentAudience::Both]],
         ];
@@ -31,5 +31,10 @@ class AttachmentAudienceTest extends TestCase
         $user = (new User)->forceFill(['type' => $type]);
 
         $this->assertSame($expected, AttachmentAudience::visibleTo($user));
+    }
+
+    public function test_task_files_never_use_admins_only(): void
+    {
+        $this->assertSame([AttachmentAudience::Client, AttachmentAudience::Subcontractor, AttachmentAudience::Both], AttachmentAudience::forTasks());
     }
 }

@@ -6,6 +6,7 @@ use App\Enums\AttachmentAudience;
 use App\Models\Attachment;
 use App\Models\Comment;
 use App\Models\Company;
+use App\Models\Notebook;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskList;
@@ -48,6 +49,7 @@ class ScopeMatchesPolicyTest extends TestCase
             Task::class,
             Comment::class,
             Attachment::class,
+            Notebook::class,
             TimeEntry::class,
         ];
 
@@ -95,7 +97,7 @@ class ScopeMatchesPolicyTest extends TestCase
     private function candidates(string $model): Collection
     {
         /** @var Builder<Model> $query */
-        $query = in_array($model, [Task::class, Comment::class], true)
+        $query = in_array($model, [Task::class, Comment::class, Notebook::class], true)
             ? $model::query()->withTrashed()
             : $model::query();
 
@@ -104,7 +106,8 @@ class ScopeMatchesPolicyTest extends TestCase
 
     /**
      * Two companies; projects with and without the viewer as a member; lists and tasks hidden from each side;
-     * a trashed task and trashed comment; comments on both sides and files for every audience on every task.
+     * a trashed task and trashed comment; comments on both sides and files for every audience on every task; project
+     * files and notebooks for every audience, and a trashed notebook.
      *
      * @return array<string, User>
      */
@@ -156,7 +159,10 @@ class ScopeMatchesPolicyTest extends TestCase
     {
         foreach (AttachmentAudience::cases() as $audience) {
             Attachment::factory()->projectFile($project)->recycle($admin)->forAudience($audience)->create();
+            Notebook::factory()->for($project)->recycle($admin)->forAudience($audience)->create();
         }
+
+        Notebook::factory()->for($project)->recycle($admin)->create()->delete();
 
         $lists = [
             TaskList::factory()->for($project)->create(),

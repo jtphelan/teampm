@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Security;
 
+use App\Enums\AttachmentAudience;
 use App\Enums\Side;
 use App\Models\Attachment;
 use App\Models\Comment;
+use App\Models\Notebook;
 use App\Models\Project;
 use App\Models\Tag;
 use App\Models\Task;
@@ -40,6 +42,7 @@ final class LeakCanaryProject
         'subcontractor comment file' => 'SUBSECRET-COMMENT-FILE',
         'subcontractor task file' => 'SUBSECRET-TASK-FILE',
         'subcontractor project file' => 'SUBSECRET-PROJECT-FILE',
+        'subcontractor notebook' => 'SUBSECRET-NOTEBOOK',
         'subcontractor name' => 'SUBSECRET-NAME',
         'subcontractor email' => 'zed.subsecret@studio.test',
         'other subcontractor name' => 'SUBSECRET-COLLEAGUE-NAME',
@@ -68,6 +71,7 @@ final class LeakCanaryProject
         'client comment file' => 'CLIENTSECRET-COMMENT-FILE',
         'client task file' => 'CLIENTSECRET-TASK-FILE',
         'client project file' => 'CLIENTSECRET-PROJECT-FILE',
+        'client notebook' => 'CLIENTSECRET-NOTEBOOK',
         'client name' => 'CLIENTSECRET-NAME',
         'client email' => 'quinn.clientsecret@northwind.test',
         'task hidden from subcontractors' => 'CLIENTSECRET-HIDDEN-TASK',
@@ -121,6 +125,8 @@ final class LeakCanaryProject
         'task in a project the viewer is not a member of' => 'FOREIGN-TASK-SECRET',
         'file in a project the viewer is not a member of' => 'FOREIGN-FILE-SECRET',
         'project file for admins only' => 'ADMINSONLY-PROJECT-FILE-SECRET',
+        'notebook for admins only' => 'ADMINSONLY-NOTEBOOK-SECRET',
+        'trashed notebook' => 'TRASHED-NOTEBOOK-SECRET',
         'transfer source link' => 'Transferred from',
         'transfer target link' => 'Transferred to',
         'transfer link action' => 'showComment(',
@@ -130,6 +136,7 @@ final class LeakCanaryProject
     /**
      * @param  array<string, Attachment>  $attachments  keyed by original name
      * @param  array<string, Comment>  $comments  keyed by a description of each comment
+     * @param  array<string, Notebook>  $notebooks  keyed by title
      */
     public function __construct(
         public readonly Project $project,
@@ -156,6 +163,7 @@ final class LeakCanaryProject
         public readonly array $comments,
         public readonly array $attachments,
         public readonly TimeEntry $otherSubcontractorEntry,
+        public readonly array $notebooks = [],
     ) {}
 
     /**
@@ -229,6 +237,11 @@ final class LeakCanaryProject
         foreach ($this->attachmentsHiddenFrom($viewer) as $name => $attachment) {
             $canaries["element of {$name}"] = 'data-attachment="'.$attachment->id.'"';
             $canaries["download URL of {$name}"] = '/attachments/'.$attachment->id.'"';
+        }
+
+        foreach ($this->notebooksHiddenFrom($viewer) as $title => $notebook) {
+            $canaries["row of the notebook {$title}"] = 'data-notebook="'.$notebook->id.'"';
+            $canaries["URL of the notebook {$title}"] = '/notebooks/'.$notebook->id.'"';
         }
 
         return $canaries;
@@ -314,6 +327,33 @@ final class LeakCanaryProject
     public function attachmentsVisibleTo(User $viewer): array
     {
         return array_diff_key($this->attachments, $this->attachmentsHiddenFrom($viewer));
+    }
+
+    /**
+     * The other side's notebooks, admin-only and trashed notebooks, and notebooks of another project.
+     *
+     * @return array<string, Notebook>
+     */
+    public function notebooksHiddenFrom(User $viewer): array
+    {
+        $this->assertNonAdmin($viewer);
+
+        return array_filter(
+            $this->notebooks,
+            fn (Notebook $notebook): bool => $notebook->trashed()
+                || $notebook->project_id !== $this->project->id
+                || ! in_array($notebook->audience, AttachmentAudience::visibleTo($viewer), true),
+        );
+    }
+
+    /**
+     * The notebooks the viewer may read.
+     *
+     * @return array<string, Notebook>
+     */
+    public function notebooksVisibleTo(User $viewer): array
+    {
+        return array_diff_key($this->notebooks, $this->notebooksHiddenFrom($viewer));
     }
 
     /**

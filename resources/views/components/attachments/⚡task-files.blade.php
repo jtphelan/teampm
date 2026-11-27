@@ -346,11 +346,7 @@ new class extends Component
                         </x-slot:details>
 
                         @if ($showsAudience)
-                            <flux:badge
-                                size="sm"
-                                :color="match ($file->audience) { AttachmentAudience::Client => 'blue', AttachmentAudience::Subcontractor => 'amber', AttachmentAudience::Both => 'zinc', AttachmentAudience::AdminsOnly => 'red' }"
-                                data-audience="{{ $file->audience->value }}"
-                            >{{ $file->audience === AttachmentAudience::Both ? __('Both') : $file->audience->label() }}</flux:badge>
+                            <x-audience-badge :audience="$file->audience" />
                         @endif
 
                         @if ($deletable[$file->id] ?? false)

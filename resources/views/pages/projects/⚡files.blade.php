@@ -307,12 +307,6 @@ new class extends Component
         $canManage = $this->canManage;
         $folders = $this->folders;
         $taskFiles = $this->taskFiles;
-        $audienceColor = fn (AttachmentAudience $audience): string => match ($audience) {
-            AttachmentAudience::Client => 'blue',
-            AttachmentAudience::Subcontractor => 'amber',
-            AttachmentAudience::Both => 'zinc',
-            AttachmentAudience::AdminsOnly => 'red',
-        };
     @endphp
 
     <div class="flex flex-wrap items-center justify-between gap-4">
@@ -420,7 +414,7 @@ new class extends Component
                                 </x-slot:details>
 
                                 @if ($canManage)
-                                    <flux:badge size="sm" :color="$audienceColor($file->audience)" data-audience="{{ $file->audience->value }}">{{ $file->audience === AttachmentAudience::Both ? __('Both') : $file->audience->label() }}</flux:badge>
+                                    <x-audience-badge :audience="$file->audience" />
 
                                     <flux:button
                                         variant="ghost"
@@ -457,7 +451,7 @@ new class extends Component
                         </x-slot:details>
 
                         @if ($canManage)
-                            <flux:badge size="sm" :color="$audienceColor($file->audience)" data-audience="{{ $file->audience->value }}">{{ $file->audience === AttachmentAudience::Both ? __('Both') : $file->audience->label() }}</flux:badge>
+                            <x-audience-badge :audience="$file->audience" />
                         @endif
                     </x-attachments.file>
                 @endforeach

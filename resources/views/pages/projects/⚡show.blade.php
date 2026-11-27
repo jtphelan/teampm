@@ -753,6 +753,7 @@ new class extends Component
             </flux:radio.group>
 
             <flux:button size="sm" icon="paper-clip" :href="route('projects.files', $project)" wire:navigate data-test="project-files-link">{{ __('Files') }}</flux:button>
+            <flux:button size="sm" icon="book-open" :href="route('projects.notebooks.index', $project)" wire:navigate data-test="project-notebooks-link">{{ __('Notebooks') }}</flux:button>
 
             @if ($canManage)
                 <flux:button size="sm" icon="cog-6-tooth" :href="route('projects.settings', $project)" wire:navigate>{{ __('Settings') }}</flux:button>

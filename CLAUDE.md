@@ -31,6 +31,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Client description, comments, files | yes | yes | **never** |
 | Sub description, comments, files | yes | **never** | yes |
 | Project files (`projects/{project}/files`) | all, including Admins only; upload and delete | audience Client or Both | audience Subcontractor or Both |
+| Notebooks (`projects/{project}/notebooks`) | all, including Admins only; create, edit and delete | read, audience Client or Both | read, audience Subcontractor or Both |
 | Unified comment feed | yes | no | no |
 | Status, priority, due date, tags, estimate | yes | yes | yes |
 | Logged time | all | **never** | own entries and own totals only |
@@ -52,7 +53,7 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 
 **Enforce visibility in one place.** Never re-implement visibility in a component or view.
 - `User`: `isAdmin()`, `isActive()`, `visibleSides()`, `canSee(User $other)`.
-- `visibleTo(User)` scopes on `Project`, `TaskList`, `Task`, `Comment` and `Attachment`.
+- `visibleTo(User)` scopes on `Project`, `TaskList`, `Task`, `Comment`, `Attachment` and `Notebook`.
 - Policies in `app/Policies`. There is no admin `Gate::before`; every ability is explicit.
 - `TaskPolicy::updateField()` is the only allowlist of which task fields each user type may change.
 

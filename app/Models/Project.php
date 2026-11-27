@@ -91,6 +91,14 @@ class Project extends Model
         return $this->hasMany(Task::class);
     }
 
+    /**
+     * @return HasMany<Notebook, $this>
+     */
+    public function notebooks(): HasMany
+    {
+        return $this->hasMany(Notebook::class);
+    }
+
     public function isArchived(): bool
     {
         return $this->archived_at !== null;

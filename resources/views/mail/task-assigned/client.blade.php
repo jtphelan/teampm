@@ -21,9 +21,15 @@
 </x-mail::panel>
 
 @endif
+@if ($canSignIn)
 <x-mail::button :url="$taskUrl">
 {{ __('View task') }}
 </x-mail::button>
+@else
+<x-mail::button :url="$setPasswordUrl">
+{{ __('Set a password to view it online') }}
+</x-mail::button>
+@endif
 
 <x-mail::subcopy>
 {{ __('Reply to this email to post a comment in the Client conversation on this task. Keep your reply above the line at the top.') }}

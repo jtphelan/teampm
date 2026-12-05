@@ -311,6 +311,10 @@ new class extends Component
         @endif
     </section>
 
+    <flux:separator />
+
+    <livewire:projects.submission-settings :project="$project" />
+
     @unless ($project->isArchived())
         <flux:separator />
 

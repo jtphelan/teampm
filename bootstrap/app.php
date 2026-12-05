@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureUserIsActive;
 use App\Http\Middleware\MemoizeProjectAccess;
+use App\Http\Middleware\NoIndex;
 use App\Http\Middleware\SecurityHeaders;
 use App\Http\Middleware\ThrottlePasswordResetLinkRequests;
 use Illuminate\Foundation\Application;
@@ -19,6 +20,11 @@ return Application::configure(basePath: dirname(__DIR__))
             // Webhooks are stateless: no session, cookies or CSRF, just route bindings and a rate limit.
             Route::middleware(['api', 'throttle:60,1'])
                 ->group(base_path('routes/webhooks.php'));
+
+            // The public API is stateless too, and kept out of search engines.
+            Route::middleware(['api', NoIndex::class])
+                ->prefix('api/v1')
+                ->group(base_path('routes/api.php'));
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {

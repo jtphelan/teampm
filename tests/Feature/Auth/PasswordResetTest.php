@@ -141,6 +141,33 @@ class PasswordResetTest extends TestCase
         });
     }
 
+    public function test_a_passwordless_user_sets_a_password_through_a_reset_and_can_then_log_in(): void
+    {
+        Notification::fake();
+
+        $user = User::factory()->passwordless()->create();
+
+        $this->post(route('password.email'), ['email' => $user->email]);
+
+        Notification::assertSentTo($user, ResetPassword::class, function (ResetPassword $notification) use ($user): bool {
+            $this->post(route('password.update'), [
+                'token' => $notification->token,
+                'email' => $user->email,
+                'password' => 'a-new-secret-password',
+                'password_confirmation' => 'a-new-secret-password',
+            ])->assertSessionHasNoErrors();
+
+            return true;
+        });
+
+        $this->assertTrue($user->fresh()?->hasPassword());
+
+        $this->post(route('login.store'), ['email' => $user->email, 'password' => 'a-new-secret-password'])
+            ->assertSessionHasNoErrors();
+
+        $this->assertAuthenticatedAs($user);
+    }
+
     public function test_resetting_the_password_signs_the_user_out_of_every_session(): void
     {
         Notification::fake();

@@ -42,19 +42,24 @@ class NotifiableUsers
     }
 
     /**
-     * The users the notify picker selects by default: the task's assignees and the project owner, among those who can
-     * see the side, never including the author.
+     * The users the notify picker selects by default: the task's assignees, the project owner and, when a client or
+     * subcontractor created the task, its creator, among those who can see the side, never including the author. The
+     * creator is included so whoever asked for the task (such as a client who sent it through the public form) hears
+     * about replies on their side; an admin creator already sees everything and isn't added.
      *
      * @return Collection<int, User>
      */
     public function defaultsFor(Task $task, Side $side, User $author): Collection
     {
-        $assigneeIds = $task->assignees()->pluck('users.id')->map(intval(...))->all();
-        $ownerId = $task->loadMissing('project')->project->owner_id;
+        $defaultIds = $task->assignees()->pluck('users.id')->map(intval(...))->all();
+        $defaultIds[] = $task->loadMissing('project')->project->owner_id;
+
+        if (! $task->loadMissing('creator')->creator->isAdmin()) {
+            $defaultIds[] = $task->creator_id;
+        }
 
         return $this->for($task, $side)
-            ->filter(fn (User $user): bool => ! $user->is($author)
-                && (in_array($user->id, $assigneeIds, true) || $user->id === $ownerId))
+            ->filter(fn (User $user): bool => ! $user->is($author) && in_array($user->id, $defaultIds, true))
             ->values();
     }
 }

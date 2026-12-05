@@ -21,6 +21,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 - **Company**: a client company. Client users belong to one, and every project belongs to one.
 - **Hidden flags**: `hidden_from_clients` and `hidden_from_subcontractors`, on tasks and on task lists.
 - **Comment transfer**: an admin-only action that copies a comment into the other side's composer for editing before posting. It sets `comments.transferred_from_id`.
+- **Public submission**: a task sent through a project's public form (`/submit/{slug}`) or API (`POST /api/v1/submissions`, project key) by someone not signed in. Allowed senders are the project's client members and addresses on its approved domains. An unverified address confirms by email first (`task_submissions`), which creates a passwordless, verified client account that joins the project. The task is created through `CreateTask` as that client. The pages and API are never indexed or linked publicly.
 
 ## Visibility and permission matrix (non-negotiable)
 
@@ -44,6 +45,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Track and log time | yes | no | yes |
 | Time reports | all | no | no (own entries on /time) |
 | Manage companies, people, tags, invitations | yes | no | no |
+| Public request settings (form, domains, API key) | yes | no | no |
 
 Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()`).
 
@@ -57,6 +59,7 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 
 **Business logic lives in `app/Actions`.** SFCs stay thin, because Larastan doesn't analyse `resources/views`.
 - `CreateTask`, `UpdateTask`, `MoveTask`
+- `SubmitTask`, `ConfirmSubmission`, `FulfilSubmission`, `ResolveSubmitter` (public submissions)
 - `PostComment` (it handles transfers too), `StoreAttachment`, `CopyAttachment`
 - `StartTimer`, `StopTimer`, `LogTime`
 - `NotifiableUsers`

@@ -9,7 +9,7 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 
 /**
- * The people a task can be assigned to, as the task flyout and the list's inline editor offer them.
+ * The people a task can be assigned to, as the task flyout, the list's inline editor and the New task modal offer them.
  */
 class AssignableUsers
 {
@@ -27,6 +27,18 @@ class AssignableUsers
             return new Collection;
         }
 
+        return $this->forNewTask($task, $viewer);
+    }
+
+    /**
+     * The same people for a task that is being created (an unsaved draft from CreateTask::draft()). Anyone who may
+     * create a task may assign it; the viewer's own view of people limits who is offered: clients never get
+     * subcontractors and subcontractors never get clients.
+     *
+     * @return Collection<int, User>
+     */
+    public function forNewTask(Task $task, User $viewer): Collection
+    {
         return $this->notifiableUsers->for($task, Side::Client)
             ->merge($this->notifiableUsers->for($task, Side::Subcontractor))
             ->filter(fn (User $user): bool => $viewer->canSee($user))

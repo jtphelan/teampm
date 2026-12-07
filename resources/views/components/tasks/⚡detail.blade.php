@@ -214,14 +214,14 @@ new class extends Component
     }
 
     /**
-     * Every tag, for viewers who may manage the task's tags.
+     * The tags the viewer may use (Tag::usableBy), for viewers who may manage the task's tags.
      *
      * @return Collection<int, Tag>
      */
     #[Computed]
     public function tags(): Collection
     {
-        return $this->permissions['tags'] ? Tag::query()->orderBy('name')->get() : new Collection;
+        return $this->permissions['tags'] ? Tag::query()->usableBy($this->viewer())->orderBy('name')->get() : new Collection;
     }
 
     public function updatedTitle(): void
@@ -473,7 +473,8 @@ new class extends Component
     }
 
     /**
-     * The assignee ids, only for viewers who may assign the task.
+     * The ids of the assignees the viewer can see, only for viewers who may assign the task. The others never reach a
+     * client's or subcontractor's snapshot, and SyncTaskAssignees keeps them assigned.
      *
      * @return list<string>
      */
@@ -483,7 +484,13 @@ new class extends Component
             return [];
         }
 
-        return $task->assignees()->orderBy('name')->pluck('users.id')->map(fn (mixed $id): string => (string) $id)->values()->all();
+        $viewer = $this->viewer();
+
+        return $task->assignees()->orderBy('name')->get()
+            ->filter(fn (User $assignee): bool => $viewer->canSee($assignee))
+            ->map(fn (User $assignee): string => (string) $assignee->id)
+            ->values()
+            ->all();
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Enums\UserType;
 use App\Models\Project;
 use App\Models\Tag;
 use App\Models\Task;
+use App\Models\TaskList;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Validation\ValidationException;
@@ -52,13 +53,35 @@ class SyncTaskTagsTest extends TestCase
     }
 
     #[DataProvider('nonAdminTypes')]
-    public function test_forbids_members_who_are_not_admins(UserType $type): void
+    public function test_member_replaces_the_tags_of_a_task_they_did_not_create(UserType $type): void
     {
         $project = Project::factory()->create();
         $task = $this->taskIn($project);
-        $tag = Tag::factory()->create();
+        [$removed, $added] = Tag::factory()->count(2)->create()->all();
+        $task->tags()->attach($removed);
 
-        $this->assertDeniedAsForbidden(fn () => app(SyncTaskTags::class)->handle($this->userOfType($type, $project), $task, [$tag->id]));
-        $this->assertDatabaseCount('tag_task', 0);
+        $result = app(SyncTaskTags::class)->handle($this->userOfType($type, $project), $task, [$added->id]);
+
+        $this->assertSame(['attached' => [$added->id], 'detached' => [$removed->id]], $result);
+        $this->assertSame([$added->id], $task->tags()->pluck('tags.id')->all());
+    }
+
+    #[DataProvider('nonAdminTypes')]
+    public function test_member_cannot_use_a_tag_only_tasks_hidden_from_them_carry(UserType $type): void
+    {
+        $project = Project::factory()->create();
+        $list = TaskList::factory()->for($project)->create();
+        $task = Task::factory()->for($list)->create();
+        $secretTag = Tag::factory()->create();
+        Task::factory()->for($list)->create([$type->hiddenFlagColumn() => true])->tags()->attach($secretTag);
+
+        try {
+            app(SyncTaskTags::class)->handle($this->userOfType($type, $project), $task, [$secretTag->id]);
+            $this->fail('Expected a validation error.');
+        } catch (ValidationException $exception) {
+            $this->assertSame(['Choose existing tags.'], $exception->errors()['tags']);
+        }
+
+        $this->assertSame(0, $task->tags()->count());
     }
 }

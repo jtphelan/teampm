@@ -37,8 +37,9 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Assignees shown | all | admins and clients | admins and subs |
 | Client people's names | yes | yes | masked as "Client" (company and project names are visible) |
 | Create tasks | yes | yes (starts hidden from subs) | yes (starts hidden from clients) |
-| Edit task fields | all | title and client description, own tasks only | status (NotStarted, InProgress, QA); title and sub description on own tasks |
-| Mark Completed, assign, hide flags, tags | yes | no | no |
+| Set when creating a task (`CreateTask::creatableFields()`) | every field, both descriptions, hide flags | title, client description, priority, due date, assignees (admins and clients), existing tags | title, sub description, status (NotStarted, InProgress, QA), assignees (admins and subs), existing tags |
+| Edit task fields (`TaskPolicy::updateField()`) | all | priority, due date, assignees (admins and clients), existing tags on any visible task; title and client description on own tasks | status (NotStarted, InProgress, QA), assignees (admins and subs), existing tags on any visible task; title and sub description on own tasks |
+| Mark Completed, estimate, hide flags, delete | yes | no | no |
 | Comment | both sides | client side | sub side |
 | Edit or delete own comments | yes | yes | yes |
 | Transfer a comment to the other side | yes | no | no |
@@ -55,7 +56,10 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 - `User`: `isAdmin()`, `isActive()`, `visibleSides()`, `canSee(User $other)`.
 - `visibleTo(User)` scopes on `Project`, `TaskList`, `Task`, `Comment` and `Attachment`.
 - Policies in `app/Policies`. There is no admin `Gate::before`; every ability is explicit.
-- `TaskPolicy::updateField()` is the only allowlist of which task fields each user type may change.
+- `TaskPolicy::updateField()` is the only allowlist of which task fields each user type may change; `assign` and `manageTags` delegate to it.
+- `SyncTaskAssignees` only replaces the assignees the actor can see: the other side's assignees stay, and any id the actor can't see is rejected with the same generic error.
+- `Tag::usableBy()` is the only place that decides which existing tags a user may pick (non-admins: tags on tasks they can see, or on no task at all).
+- `CreateTask::creatableFields()`, `creatableStatuses()` and `assignableUsers()` are the only allowlist of what each user type may set on a new task; the New task modal (`projects.new-task`) renders from them.
 
 **Business logic lives in `app/Actions`.** SFCs stay thin, because Larastan doesn't analyse `resources/views`.
 - `CreateTask`, `UpdateTask`, `MoveTask`

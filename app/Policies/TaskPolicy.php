@@ -100,8 +100,9 @@ class TaskPolicy
 
         $allowed = match ($user->type) {
             UserType::Admin => true,
-            UserType::Client => $isCreator && in_array($field, ['title', 'client_description'], true),
-            UserType::Subcontractor => $field === 'status'
+            UserType::Client => in_array($field, ['priority', 'due_on', 'assignees', 'tags'], true)
+                || ($isCreator && in_array($field, ['title', 'client_description'], true)),
+            UserType::Subcontractor => in_array($field, ['status', 'assignees', 'tags'], true)
                 || ($isCreator && in_array($field, ['title', 'subcontractor_description'], true)),
         };
 
@@ -129,9 +130,13 @@ class TaskPolicy
         return $allowed ? Response::allow() : Response::deny();
     }
 
+    /**
+     * Anyone who may change the task's assignees (updateField). SyncTaskAssignees limits a client or subcontractor to the
+     * people they can see, and keeps everyone else assigned.
+     */
     public function assign(User $user, Task $task): Response
     {
-        return $this->adminOnly($user, $task);
+        return $this->updateField($user, $task, 'assignees');
     }
 
     public function delete(User $user, Task $task): Response
@@ -151,9 +156,13 @@ class TaskPolicy
         return $task->trashed() ? Response::allow() : Response::deny();
     }
 
+    /**
+     * Anyone who may change the task's tags (updateField), using only tags they may use (Tag::usableBy). New tags are
+     * made on the admin Tags page.
+     */
     public function manageTags(User $user, Task $task): Response
     {
-        return $this->adminOnly($user, $task);
+        return $this->updateField($user, $task, 'tags');
     }
 
     public function setHiddenFlags(User $user, Task $task): Response

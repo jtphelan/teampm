@@ -105,13 +105,59 @@ class SyncTaskAssigneesTest extends TestCase
     }
 
     #[DataProvider('nonAdminTypes')]
-    public function test_forbids_members_who_are_not_admins(UserType $type): void
+    public function test_member_replaces_the_assignees_they_can_see_and_keeps_the_other_sides(UserType $type): void
     {
         $project = Project::factory()->create();
         $actor = $this->userOfType($type, $project);
+        $sameSide = $this->userOfType($type, $project);
+        $otherSide = $this->userOfType($type === UserType::Client ? UserType::Subcontractor : UserType::Client, $project);
+        $admin = User::factory()->admin()->create();
         $task = $this->taskIn($project);
+        $task->assignees()->attach([$sameSide->id, $otherSide->id]);
+        Event::fake([TaskAssigned::class]);
 
-        $this->assertDeniedAsForbidden(fn () => app(SyncTaskAssignees::class)->handle($actor, $task, [$actor->id]));
+        $result = app(SyncTaskAssignees::class)->handle($actor, $task, [$actor->id, $admin->id]);
+
+        $this->assertEqualsCanonicalizing([$actor->id, $admin->id], $result['attached']);
+        $this->assertSame([$sameSide->id], $result['detached']);
+        $this->assertEqualsCanonicalizing([$actor->id, $admin->id, $otherSide->id], $task->assignees()->pluck('users.id')->all());
+        Event::assertDispatchedTimes(TaskAssigned::class, 2);
+
+        app(SyncTaskAssignees::class)->handle($actor, $task, []);
+
+        $this->assertSame([$otherSide->id], $task->assignees()->pluck('users.id')->all());
+    }
+
+    #[DataProvider('nonAdminTypes')]
+    public function test_member_cannot_assign_someone_from_the_other_side_and_learns_no_name(UserType $type): void
+    {
+        $project = Project::factory()->create();
+        $actor = $this->userOfType($type, $project);
+        $otherSideType = $type === UserType::Client ? UserType::Subcontractor : UserType::Client;
+        $assigned = $this->userOfType($otherSideType, $project);
+        $unassigned = $this->userOfType($otherSideType, $project);
+        $task = $this->taskIn($project);
+        $task->assignees()->attach($assigned);
+
+        foreach (['already assigned' => $assigned, 'not assigned' => $unassigned] as $case => $otherSide) {
+            try {
+                app(SyncTaskAssignees::class)->handle($actor, $task, [$actor->id, $otherSide->id]);
+                $this->fail("Expected a validation error ({$case}).");
+            } catch (ValidationException $exception) {
+                $this->assertSame(['Choose existing people to assign.'], $exception->errors()['assignees'], $case);
+            }
+        }
+
+        $this->assertSame([$assigned->id], $task->assignees()->pluck('users.id')->all());
+    }
+
+    public function test_member_cannot_assign_a_task_hidden_from_them(): void
+    {
+        $project = Project::factory()->create();
+        $client = $this->userOfType(UserType::Client, $project);
+        $task = Task::factory()->for(TaskList::factory()->for($project))->hiddenFromClients()->create();
+
+        $this->assertDeniedAsNotFound(fn () => app(SyncTaskAssignees::class)->handle($client, $task, [$client->id]));
         $this->assertDatabaseCount('task_user', 0);
     }
 }

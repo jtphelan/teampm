@@ -10,12 +10,18 @@ enum AttachmentAudience: string
     case Subcontractor = 'subcontractor';
     case Both = 'both';
 
+    /**
+     * Project files and notebooks only: visible to admins and nobody else. Never used for task files.
+     */
+    case AdminsOnly = 'admins';
+
     public function label(): string
     {
         return match ($this) {
             self::Client => 'Client',
             self::Subcontractor => 'Subcontractor',
             self::Both => 'Both sides',
+            self::AdminsOnly => 'Admins only',
         };
     }
 
@@ -28,6 +34,7 @@ enum AttachmentAudience: string
             self::Both => true,
             self::Client => $side === Side::Client,
             self::Subcontractor => $side === Side::Subcontractor,
+            self::AdminsOnly => false,
         };
     }
 
@@ -43,12 +50,26 @@ enum AttachmentAudience: string
     }
 
     /**
-     * The audiences whose files the given user may see.
+     * The audiences a task file may have: every one except Admins only.
+     *
+     * @return list<self>
+     */
+    public static function forTasks(): array
+    {
+        return [self::Client, self::Subcontractor, self::Both];
+    }
+
+    /**
+     * The audiences whose files the given user may see. Admins see every audience, Admins only included.
      *
      * @return list<self>
      */
     public static function visibleTo(User $user): array
     {
+        if ($user->isAdmin()) {
+            return self::cases();
+        }
+
         $sides = $user->visibleSides();
 
         return array_values(array_filter(

@@ -50,6 +50,14 @@ return [
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
     ],
 
+    /*
+     * One-off Teamwork import (teamwork:fetch). The token authenticates with HTTP basic auth.
+     */
+    'teamwork' => [
+        'site' => env('TEAMWORK_SITE'),
+        'token' => env('TEAMWORK_API_TOKEN'),
+    ],
+
     'slack' => [
         'notifications' => [
             'bot_user_oauth_token' => env('SLACK_BOT_USER_OAUTH_TOKEN'),

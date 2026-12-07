@@ -26,7 +26,13 @@ class LeakCanaryPagesTest extends TestCase
             'projects index, archived' => route('projects.index', ['archived' => 1]),
             'project page' => route('projects.show', $fixture->project),
             'project page, every task' => route('projects.show', [$fixture->project, 'incomplete' => 'false']),
+            'project files' => route('projects.files', $fixture->project),
+            'project notebooks' => route('projects.notebooks.index', $fixture->project),
         ];
+
+        foreach ($fixture->notebooksVisibleTo($viewer) as $title => $notebook) {
+            $urls["notebook {$title}"] = route('projects.notebooks.show', [$fixture->project, $notebook]);
+        }
 
         foreach ($fixture->visibleLists($viewer) as $list) {
             $urls["list page {$list->name}"] = route('projects.task-lists.show', [$fixture->project, $list, 'incomplete' => 'false']);
@@ -135,12 +141,18 @@ class LeakCanaryPagesTest extends TestCase
             'foreign project' => route('projects.show', $fixture->foreignProject),
             'foreign list' => route('projects.task-lists.show', [$fixture->foreignProject, $fixture->foreignList]),
             'foreign task' => route('projects.tasks.show', [$fixture->foreignProject, $fixture->foreignTask]),
+            'foreign project files' => route('projects.files', $fixture->foreignProject),
+            'foreign project notebooks' => route('projects.notebooks.index', $fixture->foreignProject),
             'time reports' => route('reports.time'),
             'time report export' => route('reports.time.export'),
         ];
 
         foreach ($fixture->hiddenTasks($viewer) as $label => $task) {
             $urls[$label] = route('projects.tasks.show', [$fixture->project, $task->id]);
+        }
+
+        foreach ($fixture->notebooksHiddenFrom($viewer) as $title => $notebook) {
+            $urls["notebook {$title}"] = route('projects.notebooks.show', [$notebook->project_id, $notebook->id]);
         }
 
         if ($viewer->isClient()) {

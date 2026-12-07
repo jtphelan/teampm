@@ -2,9 +2,11 @@
 
 namespace Tests\Feature\Security;
 
+use App\Enums\AttachmentAudience;
 use App\Enums\Side;
 use App\Models\Attachment;
 use App\Models\Comment;
+use App\Models\Notebook;
 use App\Models\Project;
 use App\Models\Tag;
 use App\Models\Task;
@@ -39,6 +41,8 @@ final class LeakCanaryProject
         'client comment transferred to the subcontractor side' => 'SUBSECRET-TRANSFER-COPY',
         'subcontractor comment file' => 'SUBSECRET-COMMENT-FILE',
         'subcontractor task file' => 'SUBSECRET-TASK-FILE',
+        'subcontractor project file' => 'SUBSECRET-PROJECT-FILE',
+        'subcontractor notebook' => 'SUBSECRET-NOTEBOOK',
         'subcontractor name' => 'SUBSECRET-NAME',
         'subcontractor email' => 'zed.subsecret@studio.test',
         'subcontractor work phone' => '+14155550123',
@@ -69,6 +73,8 @@ final class LeakCanaryProject
         'subcontractor comment transferred to the client side' => 'CLIENTSECRET-TRANSFER-COPY',
         'client comment file' => 'CLIENTSECRET-COMMENT-FILE',
         'client task file' => 'CLIENTSECRET-TASK-FILE',
+        'client project file' => 'CLIENTSECRET-PROJECT-FILE',
+        'client notebook' => 'CLIENTSECRET-NOTEBOOK',
         'client name' => 'CLIENTSECRET-NAME',
         'client email' => 'quinn.clientsecret@northwind.test',
         'client work phone' => '+13125550147',
@@ -124,6 +130,9 @@ final class LeakCanaryProject
         'company the viewer does not belong to' => 'FOREIGN-COMPANY-SECRET',
         'task in a project the viewer is not a member of' => 'FOREIGN-TASK-SECRET',
         'file in a project the viewer is not a member of' => 'FOREIGN-FILE-SECRET',
+        'project file for admins only' => 'ADMINSONLY-PROJECT-FILE-SECRET',
+        'notebook for admins only' => 'ADMINSONLY-NOTEBOOK-SECRET',
+        'trashed notebook' => 'TRASHED-NOTEBOOK-SECRET',
         'transfer source link' => 'Transferred from',
         'transfer target link' => 'Transferred to',
         'transfer link action' => 'showComment(',
@@ -133,6 +142,7 @@ final class LeakCanaryProject
     /**
      * @param  array<string, Attachment>  $attachments  keyed by original name
      * @param  array<string, Comment>  $comments  keyed by a description of each comment
+     * @param  array<string, Notebook>  $notebooks  keyed by title
      */
     public function __construct(
         public readonly Project $project,
@@ -159,6 +169,7 @@ final class LeakCanaryProject
         public readonly array $comments,
         public readonly array $attachments,
         public readonly TimeEntry $otherSubcontractorEntry,
+        public readonly array $notebooks = [],
     ) {}
 
     /**
@@ -234,6 +245,11 @@ final class LeakCanaryProject
             $canaries["download URL of {$name}"] = '/attachments/'.$attachment->id.'"';
         }
 
+        foreach ($this->notebooksHiddenFrom($viewer) as $title => $notebook) {
+            $canaries["row of the notebook {$title}"] = 'data-notebook="'.$notebook->id.'"';
+            $canaries["URL of the notebook {$title}"] = '/notebooks/'.$notebook->id.'"';
+        }
+
         return $canaries;
     }
 
@@ -287,7 +303,8 @@ final class LeakCanaryProject
     }
 
     /**
-     * The other side's files, files on tasks hidden from the viewer, and files in another project.
+     * The other side's files (project files included), files on tasks hidden from the viewer, admin-only project files
+     * and files in another project.
      *
      * @return array<string, Attachment>
      */
@@ -296,13 +313,15 @@ final class LeakCanaryProject
         $this->assertNonAdmin($viewer);
 
         $hiddenNames = $viewer->isClient()
-            ? ['SUBSECRET-TASK-FILE.pdf', 'SUBSECRET-TASK-FILE-2.zip', 'SUBSECRET-COMMENT-FILE.pdf', 'SUBSECRET-HIDDEN-TASK-FILE.pdf']
-            : ['CLIENTSECRET-TASK-FILE.pdf', 'CLIENTSECRET-COMMENT-FILE.pdf', 'CLIENTSECRET-HIDDEN-TASK-FILE.pdf'];
+            ? ['SUBSECRET-TASK-FILE.pdf', 'SUBSECRET-TASK-FILE-2.zip', 'SUBSECRET-COMMENT-FILE.pdf', 'SUBSECRET-HIDDEN-TASK-FILE.pdf', 'SUBSECRET-PROJECT-FILE.pdf']
+            : ['CLIENTSECRET-TASK-FILE.pdf', 'CLIENTSECRET-COMMENT-FILE.pdf', 'CLIENTSECRET-HIDDEN-TASK-FILE.pdf', 'CLIENTSECRET-PROJECT-FILE.pdf'];
 
         return array_intersect_key($this->attachments, array_flip([
             ...$hiddenNames,
             'TRASHED-TASK-SECRET-FILE.pdf',
             'FOREIGN-FILE-SECRET.pdf',
+            'FOREIGN-FILE-SECRET-PROJECT-FILE.pdf',
+            'ADMINSONLY-PROJECT-FILE-SECRET.pdf',
         ]));
     }
 
@@ -314,6 +333,33 @@ final class LeakCanaryProject
     public function attachmentsVisibleTo(User $viewer): array
     {
         return array_diff_key($this->attachments, $this->attachmentsHiddenFrom($viewer));
+    }
+
+    /**
+     * The other side's notebooks, admin-only and trashed notebooks, and notebooks of another project.
+     *
+     * @return array<string, Notebook>
+     */
+    public function notebooksHiddenFrom(User $viewer): array
+    {
+        $this->assertNonAdmin($viewer);
+
+        return array_filter(
+            $this->notebooks,
+            fn (Notebook $notebook): bool => $notebook->trashed()
+                || $notebook->project_id !== $this->project->id
+                || ! in_array($notebook->audience, AttachmentAudience::visibleTo($viewer), true),
+        );
+    }
+
+    /**
+     * The notebooks the viewer may read.
+     *
+     * @return array<string, Notebook>
+     */
+    public function notebooksVisibleTo(User $viewer): array
+    {
+        return array_diff_key($this->notebooks, $this->notebooksHiddenFrom($viewer));
     }
 
     /**

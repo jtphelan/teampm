@@ -15,6 +15,9 @@ Route::scopeBindings()->group(function () {
     Route::livewire('projects/{project}/lists/{taskList}', 'pages::projects.show')->name('projects.task-lists.show');
     Route::livewire('projects/{project}/tasks/{task}', 'pages::projects.show')->name('projects.tasks.show');
     Route::livewire('projects/{project}/settings', 'pages::projects.settings')->name('projects.settings');
+    Route::livewire('projects/{project}/files', 'pages::projects.files')->name('projects.files');
+    Route::livewire('projects/{project}/notebooks', 'pages::projects.notebooks.index')->name('projects.notebooks.index');
+    Route::livewire('projects/{project}/notebooks/{notebook}', 'pages::projects.notebooks.show')->name('projects.notebooks.show');
 });
 
 Route::livewire('my-work', 'pages::my-work')->name('my-work');

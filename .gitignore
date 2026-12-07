@@ -37,3 +37,6 @@ yarn-error.log
 !/.claude/skills/
 /.claude/settings.local.json
 .DS_Store
+
+# Database exports (e.g. the Teamwork backup) hold personal data; keep them out of git
+*.sql

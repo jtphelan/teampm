@@ -1,6 +1,7 @@
 <?php
 
 use App\Enums\TaskStatus;
+use App\Models\Notebook;
 use App\Models\Project;
 use App\Models\Task;
 use App\Models\TaskList;
@@ -8,12 +9,14 @@ use App\Models\User;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Auth;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
 use Livewire\Component;
 
 /*
  * Forge-style breadcrumb switcher for the top bar: Project / Task list / Task, each a link plus a dropdown of its
- * siblings. Sibling lists always go through the visibleTo scopes and are capped; past a dozen the dropdown becomes a
+ * siblings. Project sub-pages (Files, Notebooks) pass a section instead, shown as a plain link after the project; a
+ * notebook page adds the notebook, with a dropdown of the other notebooks the viewer may read. Sibling lists always go through the visibleTo scopes and are capped; past a dozen the dropdown becomes a
  * searchable flux:command. Task items carry data-task-link, so the task panel opens them in place.
  *
  * Listens for task-panel-opened {taskId} (shows that task and its list) and task-panel-closed (drops the task segment
@@ -32,11 +35,86 @@ new class extends Component
 
     public ?Task $task = null;
 
-    public function mount(Project $project, ?TaskList $taskList = null, ?Task $task = null): void
+    /**
+     * The project sub-page shown after the project: 'files' or 'notebooks', or null on the project's task pages.
+     */
+    #[Locked]
+    public ?string $section = null;
+
+    public ?Notebook $notebook = null;
+
+    public function mount(Project $project, ?TaskList $taskList = null, ?Task $task = null, ?string $section = null, ?Notebook $notebook = null): void
     {
         $this->project = $project;
         $this->taskList = $taskList;
         $this->task = $task;
+        $this->section = $section;
+        $this->notebook = $notebook;
+    }
+
+    /**
+     * The section segment's label and link, if the page is a project sub-page.
+     *
+     * @return array{label: string, href: string}|null
+     */
+    #[Computed]
+    public function sectionLink(): ?array
+    {
+        return match ($this->section) {
+            'files' => ['label' => __('Files'), 'href' => route('projects.files', $this->project)],
+            'notebooks' => ['label' => __('Notebooks'), 'href' => route('projects.notebooks.index', $this->project)],
+            default => null,
+        };
+    }
+
+    /**
+     * The notebook segment: the open notebook, as long as the viewer may still read it.
+     */
+    #[Computed]
+    public function currentNotebook(): ?Notebook
+    {
+        if ($this->notebook === null) {
+            return null;
+        }
+
+        return $this->project->notebooks()->visibleTo($this->viewer())->whereKey($this->notebook->getKey())->first();
+    }
+
+    /**
+     * The notebooks the viewer may read in the project, by title.
+     *
+     * @return Collection<int, Notebook>
+     */
+    #[Computed]
+    public function notebooks(): Collection
+    {
+        if ($this->currentNotebook === null) {
+            return new Collection;
+        }
+
+        return $this->project->notebooks()
+            ->visibleTo($this->viewer())
+            ->orderBy('title')
+            ->orderBy('id')
+            ->limit(self::SIBLING_LIMIT)
+            ->get();
+    }
+
+    /**
+     * The switcher items of the notebook segment.
+     *
+     * @return list<array{key: string, label: string, href: string, current: bool, taskId: int|null}>
+     */
+    #[Computed]
+    public function notebookItems(): array
+    {
+        return $this->notebooks->map(fn (Notebook $sibling): array => [
+            'key' => 'notebook-'.$sibling->id,
+            'label' => $sibling->title,
+            'href' => route('projects.notebooks.show', [$this->project, $sibling]),
+            'current' => $sibling->is($this->currentNotebook),
+            'taskId' => null,
+        ])->values()->all();
     }
 
     #[On('task-panel-opened')]
@@ -183,6 +261,8 @@ new class extends Component
     $currentTask = $this->currentTask;
     $currentList = $this->currentList;
     $items = $this->switcherItems;
+    $sectionLink = $this->sectionLink;
+    $currentNotebook = $this->currentNotebook;
 @endphp
 
 <nav aria-label="{{ __('Breadcrumb') }}" class="flex min-w-0 items-center gap-1 text-sm" data-test="breadcrumbs">
@@ -195,6 +275,28 @@ new class extends Component
             :items="$items['projects']"
         />
     </div>
+
+    @if ($sectionLink)
+        <span class="shrink-0 text-zinc-300 dark:text-zinc-600" aria-hidden="true">/</span>
+
+        <div class="flex min-w-0 items-center gap-0.5" data-segment="section">
+            <flux:link :href="$sectionLink['href']" wire:navigate variant="subtle" class="truncate">{{ $sectionLink['label'] }}</flux:link>
+        </div>
+    @endif
+
+    @if ($currentNotebook)
+        <span class="shrink-0 text-zinc-300 dark:text-zinc-600" aria-hidden="true">/</span>
+
+        <div class="flex min-w-0 items-center gap-0.5" data-segment="notebook">
+            <flux:link :href="route('projects.notebooks.show', [$project, $currentNotebook])" wire:navigate variant="subtle" class="max-w-48 truncate sm:max-w-64">{{ $currentNotebook->title }}</flux:link>
+
+            <x-navigation.switcher
+                :label="__('Switch notebook')"
+                :search-placeholder="__('Search notebooks…')"
+                :items="$this->notebookItems"
+            />
+        </div>
+    @endif
 
     @if ($currentList)
         <span @class(['shrink-0 text-zinc-300 dark:text-zinc-600', 'max-sm:hidden' => $currentTask !== null]) aria-hidden="true">/</span>

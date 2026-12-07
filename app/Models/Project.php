@@ -123,6 +123,14 @@ class Project extends Model
         return $this->belongsTo(TaskList::class, 'intake_task_list_id');
     }
 
+    /**
+     * @return HasMany<Notebook, $this>
+     */
+    public function notebooks(): HasMany
+    {
+        return $this->hasMany(Notebook::class);
+    }
+
     public function isArchived(): bool
     {
         return $this->archived_at !== null;

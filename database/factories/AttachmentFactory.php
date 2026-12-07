@@ -5,6 +5,7 @@ namespace Database\Factories;
 use App\Enums\AttachmentAudience;
 use App\Models\Attachment;
 use App\Models\Comment;
+use App\Models\Project;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -43,6 +44,20 @@ class AttachmentFactory extends Factory
     {
         return $this->state(fn (array $attributes) => [
             'audience' => $audience,
+        ]);
+    }
+
+    /**
+     * Indicate that the file is a project file: it belongs to the project directly, not to a task.
+     */
+    public function projectFile(Project $project, ?string $folder = null): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'project_id' => $project->id,
+            'task_id' => null,
+            'comment_id' => null,
+            'folder' => $folder,
+            'path' => 'projects/'.$project->id.'/'.Str::ulid()->toString(),
         ]);
     }
 

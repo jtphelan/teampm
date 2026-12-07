@@ -18,6 +18,14 @@
             </div>
         </div>
         <flux:menu.separator />
+        <div class="px-1 py-1.5">
+            <flux:radio.group x-data variant="segmented" x-model="$flux.appearance" class="w-full" data-test="appearance-switcher">
+                <flux:radio value="light" icon="sun" :aria-label="__('Light')" />
+                <flux:radio value="dark" icon="moon" :aria-label="__('Dark')" />
+                <flux:radio value="system" icon="computer-desktop" :aria-label="__('System')" />
+            </flux:radio.group>
+        </div>
+        <flux:menu.separator />
         <flux:menu.radio.group>
             <flux:menu.item :href="route('profile.edit')" icon="cog" wire:navigate>
                 {{ __('Settings') }}

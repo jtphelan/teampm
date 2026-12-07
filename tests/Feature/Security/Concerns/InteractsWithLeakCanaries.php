@@ -54,8 +54,20 @@ trait InteractsWithLeakCanaries
             'owner_id' => $admin->id,
         ]);
 
-        $client = User::factory()->client($company)->create(['name' => 'Quinn CLIENTSECRET-NAME', 'email' => 'quinn.clientsecret@northwind.test']);
-        $subcontractor = User::factory()->subcontractor()->create(['name' => 'Zed SUBSECRET-NAME', 'email' => 'zed.subsecret@studio.test']);
+        $client = User::factory()->client($company)->create([
+            'name' => 'Quinn CLIENTSECRET-NAME',
+            'email' => 'quinn.clientsecret@northwind.test',
+            'work_phone' => '+13125550147',
+            'mobile_phone' => '+13125550148',
+            'avatar_path' => 'avatars/CLIENTSECRET-PHOTO.jpg',
+        ]);
+        $subcontractor = User::factory()->subcontractor()->create([
+            'name' => 'Zed SUBSECRET-NAME',
+            'email' => 'zed.subsecret@studio.test',
+            'work_phone' => '+14155550123',
+            'mobile_phone' => '+14155550124',
+            'avatar_path' => 'avatars/SUBSECRET-PHOTO.jpg',
+        ]);
         $otherSubcontractor = User::factory()->subcontractor()->create(['name' => 'Yara SUBSECRET-COLLEAGUE-NAME', 'email' => 'yara.subsecret@studio.test']);
         $project->members()->attach([$client->id, $subcontractor->id, $otherSubcontractor->id]);
 

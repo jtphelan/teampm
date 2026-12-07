@@ -17,6 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Support\Str;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
@@ -29,6 +30,9 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property UserType $type
  * @property int|null $company_id
  * @property string $timezone
+ * @property string|null $work_phone
+ * @property string|null $mobile_phone
+ * @property string|null $avatar_path
  * @property Carbon|null $deactivated_at
  * @property int $reply_token_version
  * @property Carbon|null $email_verified_at
@@ -45,8 +49,8 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * @property-read Timer|null $timer
  * @property-read Collection<int, TimeEntry> $timeEntries
  */
-#[Fillable(['name', 'email', 'password', 'timezone'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Fillable(['name', 'email', 'password', 'timezone', 'work_phone', 'mobile_phone'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'avatar_path'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
@@ -61,6 +65,9 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         'type' => 'client',
         'timezone' => 'America/Chicago',
         'reply_token_version' => 1,
+        'work_phone' => null,
+        'mobile_phone' => null,
+        'avatar_path' => null,
     ];
 
     /**
@@ -89,6 +96,23 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         return Str::length($initials) > 1
             ? Str::substr($initials, 0, 1).Str::substr($initials, -1)
             : $initials;
+    }
+
+    /**
+     * A link to the user's profile photo, or null when they have none. Only render it for viewers who may see the
+     * user (canSee): the link is signed, so nobody can guess another person's photo URL, and the version (the stored
+     * file's name) changes with every upload so browsers can cache each photo for good.
+     */
+    public function avatarUrl(): ?string
+    {
+        if ($this->avatar_path === null) {
+            return null;
+        }
+
+        return URL::signedRoute('users.avatar', [
+            'user' => $this->getKey(),
+            'v' => pathinfo($this->avatar_path, PATHINFO_FILENAME),
+        ], absolute: false);
     }
 
     /**

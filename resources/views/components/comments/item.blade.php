@@ -1,5 +1,5 @@
 {{--
-    One comment inside comments.thread: the author (masked per viewer), when it was posted, an "edited" marker and an
+    One comment inside comments.thread: the author (masked per viewer, with a hover profile card when visible), when it was posted, an "edited" marker and an
     email icon, the sanitized body or the inline editor, its files, and a "…" menu with the actions the viewer may
     take. Wire actions (edit, saveEdit, cancelEdit, confirmDelete, startTransfer, showComment) belong to the thread.
 
@@ -44,7 +44,7 @@
 >
     <header class="flex items-start gap-2">
         <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
-            <x-user-chip :user="$comment->author" :viewer="$viewer" size="xs" />
+            <x-user-chip :user="$comment->author" :viewer="$viewer" size="xs" :card="true" />
 
             @if ($unified)
                 <x-side-badge :side="$comment->side" />

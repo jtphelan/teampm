@@ -148,6 +148,21 @@ class CommentThreadTest extends TestCase
         }
     }
 
+    public function test_comment_authors_open_a_profile_card_with_their_contact_details(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $admin = User::factory()->admin()->create(['name' => 'Avery Admin', 'mobile_phone' => '+13125550147']);
+        $this->comment($task, Side::Client, 'Draft is ready', author: $admin);
+
+        $thread = Livewire::actingAs($this->userOfType(UserType::Client, $project))->test('comments.thread', ['task' => $task]);
+
+        $thread->assertSeeHtml('data-test="user-card"')
+            ->assertSeeHtml('href="tel:+13125550147"')
+            ->assertSee('(312) 555-0147');
+        $this->assertStringNotContainsString('5550147', (string) json_encode($thread->snapshot));
+    }
+
     public function test_client_posts_on_the_client_side_even_after_forcing_the_subcontractor_tab(): void
     {
         $project = Project::factory()->create();

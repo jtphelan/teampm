@@ -140,6 +140,47 @@ class ProfileUpdateTest extends TestCase
         $this->assertNotNull($user->refresh()->email_verified_at);
     }
 
+    public function test_phone_numbers_can_be_saved_and_cleared(): void
+    {
+        $user = User::factory()->create(['mobile_phone' => '+13125550100']);
+
+        Livewire::actingAs($user)->test('pages::settings.profile')
+            ->assertSet('mobile_phone', '+13125550100')
+            ->set('work_phone', '+442071838750')
+            ->set('mobile_phone', '')
+            ->call('updateProfileInformation')
+            ->assertHasNoErrors();
+
+        $user->refresh();
+        $this->assertSame('+442071838750', $user->work_phone);
+        $this->assertNull($user->mobile_phone);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function invalidPhoneNumbers(): array
+    {
+        return [
+            'work phone without a country code' => ['work_phone', '3125550100'],
+            'mobile phone missing digits' => ['mobile_phone', '+1312'],
+            'work phone with letters' => ['work_phone', '+1312555CALL'],
+        ];
+    }
+
+    #[DataProvider('invalidPhoneNumbers')]
+    public function test_phone_numbers_must_be_complete_international_numbers(string $field, string $number): void
+    {
+        $user = User::factory()->create();
+
+        Livewire::actingAs($user)->test('pages::settings.profile')
+            ->set($field, $number)
+            ->call('updateProfileInformation')
+            ->assertHasErrors([$field => 'Enter the whole number, including the area code.']);
+
+        $this->assertNull($user->refresh()->getAttribute($field));
+    }
+
     public function test_profile_page_does_not_offer_account_deletion(): void
     {
         $this->actingAs(User::factory()->create());

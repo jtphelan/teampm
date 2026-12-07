@@ -166,7 +166,7 @@ new class extends Component
             ->where('task_id', $task->getKey())
             ->when($feedSide, fn (Builder $query, Side $side) => $query->where('side', $side))
             ->with([
-                'author',
+                'author.company',
                 'attachments' => fn (HasMany $query) => $query->visibleTo($viewer)->orderBy('id'),
             ])
             ->when(count($this->viewableSides) > 1, fn (Builder $query) => $query->with([

@@ -955,8 +955,9 @@ new class extends Component
                                     size="sm"
                                     square
                                     icon="plus"
-                                    x-on:click="open = true; $nextTick(() => $refs.newTask?.focus())"
-                                    :aria-label="__('Add a task to :list', ['list' => $list->name])"
+                                    x-on:click="$dispatch('new-task', { listId: {{ $list->id }} })"
+                                    :aria-label="__('New task in :list', ['list' => $list->name])"
+                                    data-test="new-task-{{ $list->id }}"
                                 />
                             @endif
 
@@ -1047,7 +1048,6 @@ new class extends Component
 
                                     <flux:input
                                         wire:model="newTaskTitles.{{ $list->id }}"
-                                        x-ref="newTask"
                                         size="sm"
                                         variant="filled"
                                         :placeholder="__('Add a task')"
@@ -1095,6 +1095,10 @@ new class extends Component
                 </div>
             </form>
         </flux:modal>
+    @endif
+
+    @if ($this->canCreateTasks)
+        <livewire:projects.new-task :project="$project" wire:key="new-task" />
     @endif
 
     <livewire:tasks.panel :project="$project" :task-id="$task?->id" />

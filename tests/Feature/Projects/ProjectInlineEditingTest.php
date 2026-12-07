@@ -224,11 +224,11 @@ class ProjectInlineEditingTest extends TestCase
     {
         $cases = [];
 
-        foreach (['due_on', 'estimated_minutes', 'assignees', 'priority', 'tags'] as $field) {
+        foreach (['due_on', 'estimated_minutes', 'priority'] as $field) {
             $cases["subcontractor: {$field}"] = [UserType::Subcontractor, $field];
         }
 
-        foreach (['due_on', 'estimated_minutes', 'assignees', 'priority', 'status', 'tags'] as $field) {
+        foreach (['estimated_minutes', 'status'] as $field) {
             $cases["client: {$field}"] = [UserType::Client, $field];
         }
 
@@ -251,8 +251,6 @@ class ProjectInlineEditingTest extends TestCase
     {
         $project = Project::factory()->create();
         $task = $this->taskIn($project, ['due_on' => '2026-12-01', 'estimated_minutes' => 30]);
-        $tag = Tag::factory()->create();
-        $task->tags()->attach($tag);
         $sub = $this->userOfType(UserType::Subcontractor, $project);
 
         foreach ([
@@ -260,9 +258,6 @@ class ProjectInlineEditingTest extends TestCase
             'cleared due date' => fn (Testable $editor) => $editor->call('clearDueOn'),
             'estimate' => fn (Testable $editor) => $editor->set('estimateHours', '9')->call('saveEstimate'),
             'priority' => fn (Testable $editor) => $editor->call('setPriority', TaskPriority::High->value),
-            'tags' => fn (Testable $editor) => $editor->call('clearTags'),
-            'row tag ×' => fn (Testable $editor) => $editor->call('removeTag', $task->id, $tag->id),
-            'assignees' => fn (Testable $editor) => $editor->call('toggleAssignee', $sub->id),
         ] as $change => $forge) {
             $editor = $this->editor($sub, $project)->call('open', $task->id, 'status');
 
@@ -273,30 +268,103 @@ class ProjectInlineEditingTest extends TestCase
         $this->assertSame('2026-12-01', $task->due_on?->toDateString());
         $this->assertSame(30, $task->estimated_minutes);
         $this->assertSame(TaskPriority::Medium, $task->priority);
-        $this->assertSame([$tag->id], $task->tags()->pluck('tags.id')->all());
-        $this->assertSame(0, $task->assignees()->count());
     }
 
     public function test_client_changes_are_refused(): void
     {
         $project = Project::factory()->create();
-        $task = $this->taskIn($project);
-        $tag = Tag::factory()->create();
-        $task->tags()->attach($tag);
+        $task = $this->taskIn($project, ['estimated_minutes' => 30]);
         $client = $this->userOfType(UserType::Client, $project);
 
-        $this->editor($client, $project)
-            ->call('removeTag', $task->id, $tag->id)
-            ->assertDispatched('toast-show')
-            ->assertNotDispatched('task-updated');
+        foreach ([
+            'status' => fn (Testable $editor) => $editor->call('setStatus', TaskStatus::InProgress->value),
+            'estimate' => fn (Testable $editor) => $editor->set('estimateHours', '9')->call('saveEstimate'),
+        ] as $change => $forge) {
+            $editor = $this->editor($client, $project)->call('open', $task->id, 'priority');
+
+            $forge($editor)->assertDispatched('toast-show')->assertNotDispatched('task-updated');
+        }
 
         // Nothing was opened, so there is no task to change.
         $this->editor($client, $project)
             ->call('setStatus', TaskStatus::InProgress->value)
             ->assertNotFound();
 
-        $this->assertSame([$tag->id], $task->tags()->pluck('tags.id')->all());
-        $this->assertSame(TaskStatus::NotStarted, $task->refresh()->status);
+        $task->refresh();
+        $this->assertSame(TaskStatus::NotStarted, $task->status);
+        $this->assertSame(30, $task->estimated_minutes);
+    }
+
+    public function test_client_sets_the_priority_and_due_date_of_a_task_someone_else_created(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $client = $this->userOfType(UserType::Client, $project);
+
+        $this->editor($client, $project)
+            ->call('open', $task->id, 'priority')
+            ->call('setPriority', TaskPriority::High->value)
+            ->assertDispatched('task-updated', taskId: $task->id)
+            ->assertNotDispatched('toast-show');
+
+        $this->editor($client, $project)
+            ->call('open', $task->id, 'due_on')
+            ->set('dueOn', '2026-12-24')
+            ->assertDispatched('task-updated', taskId: $task->id)
+            ->assertNotDispatched('toast-show');
+
+        $task->refresh();
+        $this->assertSame(TaskPriority::High, $task->priority);
+        $this->assertSame('2026-12-24', $task->due_on?->toDateString());
+    }
+
+    public function test_client_assigns_and_clears_their_side_while_the_subcontractors_stay_assigned_unseen(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $client = $this->userOfType(UserType::Client, $project);
+        $colleague = $this->userOfType(UserType::Client, $project);
+        $sub = $this->userOfType(UserType::Subcontractor, $project);
+        $sub->update(['name' => 'Zed Subcontractor']);
+        $task->assignees()->attach($sub);
+
+        $editor = $this->editor($client, $project)
+            ->call('open', $task->id, 'assignees')
+            ->assertSee('0 assignees')
+            ->assertDontSee('Zed Subcontractor')
+            ->call('toggleAssignee', $colleague->id)
+            ->assertDispatched('task-updated', taskId: $task->id)
+            ->assertSee('1 assignee')
+            ->assertDontSee('Zed Subcontractor');
+
+        $this->assertEqualsCanonicalizing([$sub->id, $colleague->id], $task->assignees()->pluck('users.id')->all());
+
+        $editor->call('clearAssignees');
+
+        $this->assertSame([$sub->id], $task->assignees()->pluck('users.id')->all());
+
+        $editor->call('toggleAssignee', $sub->id)->assertDispatched('toast-show');
+
+        $this->assertSame([$sub->id], $task->assignees()->pluck('users.id')->all());
+    }
+
+    public function test_subcontractor_tags_a_task_with_existing_tags_and_removes_one_from_a_row(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        [$brand, $copy] = Tag::factory()->count(2)->sequence(['name' => 'Brand'], ['name' => 'Copy'])->create();
+        $task->tags()->attach($brand);
+
+        $editor = $this->editor($this->userOfType(UserType::Subcontractor, $project), $project)
+            ->call('open', $task->id, 'tags')
+            ->call('toggleTag', $copy->id)
+            ->assertDispatched('task-updated', taskId: $task->id);
+
+        $this->assertEqualsCanonicalizing([$brand->id, $copy->id], $task->tags()->pluck('tags.id')->all());
+
+        $editor->call('removeTag', $task->id, $brand->id)->assertDispatched('task-updated', taskId: $task->id);
+
+        $this->assertSame([$copy->id], $task->tags()->pluck('tags.id')->all());
     }
 
     public function test_tasks_the_viewer_cannot_see_and_unknown_fields_get_404(): void
@@ -377,17 +445,24 @@ class ProjectInlineEditingTest extends TestCase
 
         $sub = $this->listPage($this->userOfType(UserType::Subcontractor, $project), $project)->set('incompleteOnly', false);
         $subHtml = $sub->html();
-        $this->assertSame(1, substr_count($subHtml, 'data-inline-edit='));
+        $this->assertSame(2, substr_count($subHtml, 'data-inline-edit='));
+        $this->assertSame(1, substr_count($subHtml, 'data-inline-edit="assignees"'));
         $this->assertSame(1, substr_count($subHtml, 'data-inline-edit="status"'));
-        $this->assertSame(1, substr_count($subHtml, 'data-row-actions="status comment files time"'));
-        $this->assertSame(1, substr_count($subHtml, 'data-row-actions="comment files time"'));
-        $sub->assertDontSeeHtml('data-remove-tag=');
+        $this->assertSame(1, substr_count($subHtml, 'data-row-actions="assignees status tags comment files time"'));
+        $this->assertSame(1, substr_count($subHtml, 'data-row-actions="assignees tags comment files time"'));
+        $sub->assertSeeHtml('data-remove-tag="'.$tag->id.'"');
 
         $client = $this->listPage($this->userOfType(UserType::Client, $project), $project)->set('incompleteOnly', false);
-        $this->assertSame(2, substr_count($client->html(), 'data-row-actions="comment files"'));
-        $client->assertDontSeeHtml('data-inline-edit=')
-            ->assertDontSeeHtml('data-remove-tag=')
-            ->assertDontSeeHtml('data-toolbar-field=')
+        $clientHtml = $client->html();
+        $this->assertSame(5, substr_count($clientHtml, 'data-inline-edit='));
+        $this->assertSame(2, substr_count($clientHtml, 'data-inline-edit="due_on"'));
+        $this->assertSame(2, substr_count($clientHtml, 'data-inline-edit="priority"'));
+        $this->assertSame(1, substr_count($clientHtml, 'data-inline-edit="assignees"'));
+        $this->assertSame(2, substr_count($clientHtml, 'data-row-actions="due_on assignees priority tags comment files"'));
+        $client->assertSeeHtml('data-remove-tag="'.$tag->id.'"')
+            ->assertSeeHtml('data-toolbar-field="priority"')
+            ->assertDontSeeHtml('data-toolbar-field="status"')
+            ->assertDontSeeHtml('data-toolbar-field="estimated_minutes"')
             ->assertDontSee('Log time');
     }
 

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Security;
 
 use App\Actions\Tasks\TaskRowActions;
+use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -60,7 +61,8 @@ class LeakCanaryInlineEditingTest extends TestCase
     }
 
     /**
-     * Clients may not change any field from the list; subcontractors only the status of unfinished tasks.
+     * Clients may change the due date, assignees, priority and tags of every task they see; subcontractors the
+     * assignees and tags of every task they see, and the status of unfinished ones. The rest is refused.
      */
     #[DataProvider('viewers')]
     public function test_the_inline_editor_opens_only_what_the_viewer_may_change_and_holds_no_canaries(string $role): void
@@ -68,7 +70,8 @@ class LeakCanaryInlineEditingTest extends TestCase
         $fixture = $this->seedLeakCanaryProject();
         $viewer = $fixture->viewer($role);
         $canaries = $fixture->canariesHiddenFrom($viewer);
-        $openable = $viewer->isSubcontractor() ? [$fixture->sharedTask->id, $fixture->taskInListHiddenFromClients->id] : [];
+        $openableFields = $viewer->isClient() ? ['due_on', 'assignees', 'priority', 'tags'] : ['assignees', 'tags'];
+        $statusOpenable = $viewer->isSubcontractor() ? [$fixture->sharedTask->id, $fixture->taskInListHiddenFromClients->id] : [];
 
         $this->assertComponentHasNoCanaries($this->editor($viewer, $fixture), $canaries, "{$role}: inline editor before it is opened");
 
@@ -77,8 +80,11 @@ class LeakCanaryInlineEditingTest extends TestCase
                 $surface = "{$role}: inline editor opened on the {$field} of {$task->title}";
                 $editor = $this->editor($viewer, $fixture)->call('open', $task->id, $field);
 
-                if ($field === 'status' && in_array($task->id, $openable, true)) {
+                if ($field === 'status' && in_array($task->id, $statusOpenable, true)) {
                     $editor->assertOk()->assertSet('taskId', $task->id)->assertDontSee('Completed');
+                    $this->assertComponentHasNoCanaries($editor, $canaries, $surface);
+                } elseif (in_array($field, $openableFields, true)) {
+                    $editor->assertOk()->assertSet('taskId', $task->id);
                     $this->assertComponentHasNoCanaries($editor, $canaries, $surface);
                 } else {
                     $editor->assertForbidden();
@@ -94,19 +100,31 @@ class LeakCanaryInlineEditingTest extends TestCase
         $fixture = $this->seedLeakCanaryProject();
         $viewer = $fixture->viewer($role);
         $canaries = $fixture->canariesHiddenFrom($viewer);
+        $task = $fixture->sharedTask;
+        $otherSide = $viewer->isClient() ? [$fixture->subcontractor->id, $fixture->otherSubcontractor->id] : [$fixture->client->id];
 
-        $editor = $this->editor($viewer, $fixture)->call('removeTag', $fixture->sharedTask->id, $fixture->sharedTag->id);
-        $this->assertNoCanaries((string) json_encode($editor->effects), $canaries, "{$role}: refused tag removal");
+        $editor = $this->editor($viewer, $fixture)->call('removeTag', $task->id, $fixture->sharedTag->id);
+        $this->assertNoCanaries((string) json_encode($editor->effects), $canaries, "{$role}: tag removal");
+        $this->assertFalse($task->tags()->whereKey($fixture->sharedTag->id)->exists());
+
+        $editor = $this->editor($viewer, $fixture)->call('open', $task->id, 'assignees')->call('clearAssignees');
+        $this->assertComponentHasNoCanaries($editor, $canaries, "{$role}: cleared assignees");
+        $this->assertEqualsCanonicalizing($otherSide, $task->assignees()->pluck('users.id')->all(), "{$role}: the other side stays assigned");
+
+        $editor = $this->editor($viewer, $fixture)->call('open', $task->id, 'tags');
+        $editor = $viewer->isClient()
+            ? $editor->call('setStatus', TaskStatus::InProgress->value)
+            : $editor->call('setPriority', TaskPriority::High->value);
+        $editor->assertDispatched('toast-show');
+        $this->assertNoCanaries((string) json_encode($editor->effects), $canaries, "{$role}: refused change");
 
         if ($viewer->isSubcontractor()) {
             foreach ([TaskStatus::InProgress, TaskStatus::Completed, TaskStatus::NotStarted] as $status) {
-                $editor = $this->editor($viewer, $fixture)->call('open', $fixture->sharedTask->id, 'status')->call('setStatus', $status->value);
+                $editor = $this->editor($viewer, $fixture)->call('open', $task->id, 'status')->call('setStatus', $status->value);
 
                 $this->assertComponentHasNoCanaries($editor, $canaries, "{$role}: inline status change to {$status->label()}");
             }
         }
-
-        $this->assertTrue($fixture->sharedTask->tags()->whereKey($fixture->sharedTag->id)->exists());
     }
 
     #[DataProvider('viewers')]

@@ -179,8 +179,6 @@ class TaskDetailTest extends TestCase
             'priority' => ['priority', (string) TaskPriority::High->value],
             'due date' => ['dueOn', '2026-12-24'],
             'estimate' => ['estimateHours', '3'],
-            'tags' => ['tagIds', 'a tag'],
-            'assignees' => ['assigneeIds', 'themselves'],
             'hidden from clients' => ['hiddenFrom.client', true],
             'hidden from subcontractors' => ['hiddenFrom.subcontractor', true],
         ];
@@ -192,11 +190,6 @@ class TaskDetailTest extends TestCase
         $project = Project::factory()->create();
         $task = Task::factory()->for(TaskList::factory()->for($project))->create(['title' => 'Original']);
         $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
-        $value = match ($value) {
-            'a tag' => [(string) Tag::factory()->create()->id],
-            'themselves' => [(string) $subcontractor->id],
-            default => $value,
-        };
         $before = $task->only(['title', 'priority', 'due_on', 'estimated_minutes', 'hidden_from_clients', 'hidden_from_subcontractors']);
 
         $detail = Livewire::actingAs($subcontractor)->test('tasks.detail', ['task' => $task])->set($property, $value);
@@ -204,8 +197,6 @@ class TaskDetailTest extends TestCase
         $detail->assertForbidden();
         $task->refresh();
         $this->assertEquals($before, $task->only(array_keys($before)));
-        $this->assertSame(0, $task->tags()->count());
-        $this->assertSame(0, $task->assignees()->count());
     }
 
     public function test_subcontractor_cannot_edit_the_description_of_a_task_they_did_not_create(): void
@@ -379,15 +370,72 @@ class TaskDetailTest extends TestCase
         $project = Project::factory()->create();
         $task = Task::factory()->for(TaskList::factory()->for($project))->create();
         $client = $this->userOfType(UserType::Client, $project);
-        $task->assignees()->attach([
-            User::factory()->admin()->create(['name' => 'Avery Admin'])->id,
-            User::factory()->client($project->company)->create(['name' => 'Casey Colleague'])->id,
-            User::factory()->subcontractor()->create(['name' => 'Sam Subcontractor'])->id,
-        ]);
+        $admin = User::factory()->admin()->create(['name' => 'Avery Admin']);
+        $colleague = $this->userOfType(UserType::Client, $project);
+        $colleague->update(['name' => 'Casey Colleague']);
+        $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
+        $subcontractor->update(['name' => 'Sam Subcontractor']);
+        $task->assignees()->attach([$admin->id, $colleague->id, $subcontractor->id]);
 
         $detail = Livewire::actingAs($client)->test('tasks.detail', ['task' => $task]);
 
-        $detail->assertSee(['Avery Admin', 'Casey Colleague'])->assertDontSee('Sam Subcontractor')->assertSet('assigneeIds', []);
+        $detail->assertSee(['Avery Admin', 'Casey Colleague'])
+            ->assertDontSee('Sam Subcontractor')
+            ->assertSet('assigneeIds', [(string) $admin->id, (string) $colleague->id]);
+    }
+
+    /**
+     * @return array<string, array{UserType}>
+     */
+    public static function nonAdminTypes(): array
+    {
+        return [
+            'client' => [UserType::Client],
+            'subcontractor' => [UserType::Subcontractor],
+        ];
+    }
+
+    #[DataProvider('nonAdminTypes')]
+    public function test_member_assigns_and_tags_a_task_someone_else_created_and_the_other_side_stays_assigned(UserType $type): void
+    {
+        $project = Project::factory()->create();
+        $task = Task::factory()->for(TaskList::factory()->for($project))->create();
+        $member = $this->userOfType($type, $project);
+        $otherSide = $this->userOfType($type === UserType::Client ? UserType::Subcontractor : UserType::Client, $project);
+        $task->assignees()->attach($otherSide);
+        $tag = Tag::factory()->create();
+
+        $detail = Livewire::actingAs($member)
+            ->test('tasks.detail', ['task' => $task])
+            ->assertSet('assigneeIds', [])
+            ->set('assigneeIds', [(string) $member->id])
+            ->assertHasNoErrors()
+            ->assertDispatched('task-updated', taskId: $task->id)
+            ->set('tagIds', [(string) $tag->id])
+            ->assertHasNoErrors();
+
+        $this->assertEqualsCanonicalizing([$member->id, $otherSide->id], $task->assignees()->pluck('users.id')->all());
+        $this->assertSame([$tag->id], $task->tags()->pluck('tags.id')->all());
+
+        $detail->set('assigneeIds', [(string) $otherSide->id])->assertHasErrors('assigneeIds');
+
+        $this->assertEqualsCanonicalizing([$member->id, $otherSide->id], $task->assignees()->pluck('users.id')->all());
+    }
+
+    public function test_client_sets_the_priority_and_due_date_of_a_task_someone_else_created(): void
+    {
+        $project = Project::factory()->create();
+        $task = Task::factory()->for(TaskList::factory()->for($project))->create();
+
+        Livewire::actingAs($this->userOfType(UserType::Client, $project))
+            ->test('tasks.detail', ['task' => $task])
+            ->set('priority', (string) TaskPriority::High->value)
+            ->set('dueOn', '2026-12-24')
+            ->assertHasNoErrors();
+
+        $task->refresh();
+        $this->assertSame(TaskPriority::High, $task->priority);
+        $this->assertSame('2026-12-24', $task->due_on?->toDateString());
     }
 
     public function test_admin_hiding_a_task_from_subcontractors_unassigns_them(): void

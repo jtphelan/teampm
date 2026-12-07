@@ -4,6 +4,8 @@ namespace App\Models;
 
 use Database\Factories\TagFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -39,5 +41,30 @@ class Tag extends Model
     public function tasks(): BelongsToMany
     {
         return $this->belongsToMany(Task::class);
+    }
+
+    /**
+     * Limit the query to the tags the user may put on a task: every tag for admins. Anyone else gets the tags on tasks
+     * they can view and the tags on no task yet, never a tag that only tasks hidden from them (or trashed) carry,
+     * because its name would give those tasks away.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function usableBy(Builder $query, User $user): void
+    {
+        if (! $user->isActive()) {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        if ($user->isAdmin()) {
+            return;
+        }
+
+        $query->where(fn (Builder $tags) => $tags
+            ->whereHas('tasks', fn (Builder $tasks) => $tasks->visibleTo($user))
+            ->orWhereDoesntHave('tasks', fn (Builder $tasks) => $tasks->withTrashed()));
     }
 }

@@ -23,6 +23,17 @@ class AddProjectMember
     {
         Gate::forUser($actor)->authorize('manageMembers', $project);
 
+        $this->attach($project, $member);
+    }
+
+    /**
+     * Add the user to the project without an acting admin, as a confirmed public submission does. The membership
+     * rules are the same; callers are responsible for deciding the user may join.
+     *
+     * @throws ValidationException when the user can't be a member of the project
+     */
+    public function attach(Project $project, User $member): void
+    {
         if ($member->isAdmin()) {
             throw ValidationException::withMessages([
                 'member' => __('Admins see every project, so they are never added as members.'),

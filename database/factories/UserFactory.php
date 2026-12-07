@@ -96,6 +96,16 @@ class UserFactory extends Factory
     }
 
     /**
+     * Indicate that the user has no password, like an account created from a public task submission.
+     */
+    public function passwordless(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'password' => null,
+        ]);
+    }
+
+    /**
      * Indicate that the model has two-factor authentication configured.
      */
     public function withTwoFactor(): static

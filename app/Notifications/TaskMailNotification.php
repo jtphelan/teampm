@@ -101,7 +101,10 @@ abstract class TaskMailNotification extends Notification implements ShouldQueue
     /**
      * The data every task template receives.
      *
-     * @return array{marker: string, projectName: string, taskTitle: string, taskUrl: string, showSideLabels: bool}
+     * A recipient without a password (an account created from a public submission) can't open the task, so their
+     * templates offer a link to set one instead of "View task".
+     *
+     * @return array{marker: string, projectName: string, taskTitle: string, taskUrl: string, showSideLabels: bool, canSignIn: bool, setPasswordUrl: string}
      */
     protected function taskData(User $recipient): array
     {
@@ -111,6 +114,8 @@ abstract class TaskMailNotification extends Notification implements ShouldQueue
             'taskTitle' => $this->task->title,
             'taskUrl' => route('projects.tasks.show', ['project' => $this->task->project_id, 'task' => $this->task->getKey()]),
             'showSideLabels' => $recipient->isAdmin(),
+            'canSignIn' => $recipient->hasPassword(),
+            'setPasswordUrl' => route('password.request'),
         ];
     }
 

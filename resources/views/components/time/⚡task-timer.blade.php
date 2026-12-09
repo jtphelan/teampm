@@ -31,8 +31,9 @@ use Livewire\Component;
  * in the browser from the timer's start; the server is only asked when the timer starts or stops.
  *
  * Dispatches timer-changed after a start or stop, and time-logged {taskId} after an entry is logged, edited or
- * deleted. Listens for timer-changed, so a timer stopped from the top bar shows here, and for task-updated, so a
- * changed estimate shows here.
+ * deleted. Stopping also dispatches timer-stopped {entryId}, which opens the time.stopped-timer modal. Listens for
+ * timer-changed, so a timer stopped from the top bar shows here, for time-logged, so an entry described in that modal
+ * shows here, and for task-updated, so a changed estimate shows here.
  */
 new class extends Component
 {
@@ -67,6 +68,17 @@ new class extends Component
     public function refreshTimer(): void
     {
         unset($this->runningTimer);
+    }
+
+    /**
+     * An entry on this task changed elsewhere (described in the time.stopped-timer modal, perhaps): re-render the list.
+     */
+    #[On('time-logged')]
+    public function refreshEntries(?int $taskId = null): void
+    {
+        if ($taskId !== $this->task->getKey()) {
+            $this->skipRender();
+        }
     }
 
     /**
@@ -239,8 +251,7 @@ new class extends Component
 
         if ($entry !== null) {
             $this->dispatch('time-logged', taskId: $entry->task_id);
-
-            Flux::toast(variant: 'success', text: __('Logged :duration.', ['duration' => Duration::clock($entry->minutes)]));
+            $this->dispatch('timer-stopped', entryId: $entry->id);
         }
     }
 

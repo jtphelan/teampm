@@ -182,7 +182,7 @@ class TaskTimerTest extends TestCase
         $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
         Timer::factory()->for($subcontractor)->for($task)->create(['started_at' => '2026-11-26 10:00:00']);
 
-        Livewire::actingAs($subcontractor)->test('time.task-timer', ['task' => $task])
+        $component = Livewire::actingAs($subcontractor)->test('time.task-timer', ['task' => $task])
             ->assertSee('0:30:00')
             ->call('stop')
             ->assertDispatched('timer-changed')
@@ -190,8 +190,26 @@ class TaskTimerTest extends TestCase
             ->assertDontSee('data-test="task-timer-running"', false)
             ->assertSee('0:30');
 
-        $this->assertSame(30, TimeEntry::query()->sole()->minutes);
+        $entry = TimeEntry::query()->sole();
+        $component->assertDispatched('timer-stopped', entryId: $entry->id);
+        $this->assertSame(30, $entry->minutes);
         $this->assertSame(0, Timer::query()->count());
+    }
+
+    public function test_shows_an_entry_changed_elsewhere_once_told_time_was_logged_on_the_task(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
+        $entry = TimeEntry::factory()->for($subcontractor)->for($task)->create(['description' => 'Header layout']);
+
+        $component = Livewire::actingAs($subcontractor)->test('time.task-timer', ['task' => $task])
+            ->assertSee('Header layout');
+
+        $entry->update(['description' => 'Header layout and mobile menu']);
+
+        $component->dispatch('time-logged', taskId: $task->id)
+            ->assertSee('Header layout and mobile menu');
     }
 
     public function test_logging_time_creates_an_entry_from_hours_and_minutes(): void

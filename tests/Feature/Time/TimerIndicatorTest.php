@@ -73,13 +73,16 @@ class TimerIndicatorTest extends TestCase
         Timer::factory()->for($subcontractor)->for($task)->create(['started_at' => '2026-11-26 10:00:00']);
         $othersTimer = Timer::factory()->create();
 
-        Livewire::actingAs($subcontractor)->test('time.indicator')
+        $component = Livewire::actingAs($subcontractor)->test('time.indicator')
+            ->assertSeeLivewire('time.stopped-timer')
             ->call('stop')
             ->assertDispatched('timer-changed')
             ->assertDispatched('time-logged', taskId: $task->id)
             ->assertDontSee('data-running', false);
 
-        $this->assertSame(30, TimeEntry::query()->whereBelongsTo($subcontractor)->sole()->minutes);
+        $entry = TimeEntry::query()->whereBelongsTo($subcontractor)->sole();
+        $component->assertDispatched('timer-stopped', entryId: $entry->id);
+        $this->assertSame(30, $entry->minutes);
         $this->assertModelExists($othersTimer);
     }
 

@@ -30,7 +30,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 - **Side** (`App\Enums\Side`): `Client` (code `c`) or `Subcontractor` (code `s`).
   - Admins have both sides, clients have `Client`, subcontractors have `Subcontractor`.
   - Comments have one side. Attachments have an `audience`: Client, Subcontractor or Both. Project files (and notebooks) may also be Admins only.
-- **Company**: a client company. Client users belong to one, and every project belongs to one.
+- **Company**: a client company. Client users belong to one, and every project belongs to one. A subcontractor may also belong to one (the firm they work through); it's shown to admins only and grants no access.
 - **Hidden flags**: `hidden_from_clients` and `hidden_from_subcontractors`, on tasks and on task lists.
 - **Activity**: one thing that happened in a project (task created, status changed, comment posted, file uploaded, time logged, …), recorded by `RecordActivity`. It stores ids and scalar values only, never titles, names or text, and has an `audience` (`AttachmentAudience`, including Admins only). The project Activity page (`projects/{project}/activity`) and the flyout's History section list them.
 - **Comment transfer**: an admin-only action that copies a comment into the other side's composer for editing before posting. It sets `comments.transferred_from_id`.

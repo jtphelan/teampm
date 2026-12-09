@@ -723,7 +723,7 @@ new class extends Component
 ?>
 
 <x-slot:breadcrumbs>
-    <livewire:navigation.breadcrumbs :project="$project" :task-list="$taskList" :task="$task" />
+    <livewire:navigation.breadcrumbs :project="$project" :task-list="$taskList" :task="$task" wire:key="page-breadcrumbs" />
 </x-slot:breadcrumbs>
 
 <div class="space-y-6">
@@ -828,8 +828,9 @@ new class extends Component
         </div>
     @elseif ($showsBoard)
         @php
-            // Drags start only from the handles; without this, a column that was empty on page load drags by the whole card.
-            $boardSortConfig = "{ handle: '[data-board-handle]' }";
+            // Cards drag from anywhere (SortableJS ignores the title link, so a click still opens the flyout). On touch
+            // screens a drag starts after a short press, so swiping still scrolls the board.
+            $boardSortConfig = '{ delay: 150, delayOnTouchOnly: true }';
         @endphp
 
         <flux:kanban class="overflow-x-auto pb-2 *:min-w-64 *:flex-1" data-test="task-board">
@@ -1105,5 +1106,6 @@ new class extends Component
         <livewire:projects.new-task :project="$project" wire:key="new-task" />
     @endif
 
+    {{-- A fixed key: a generated one differs between the first render and later ones, which re-mounted the flyout. --}}
     <livewire:tasks.panel :project="$project" :task-id="$task?->id" wire:key="task-panel" />
 </div>

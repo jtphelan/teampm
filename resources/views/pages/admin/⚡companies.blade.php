@@ -51,6 +51,7 @@ new #[Title('Companies')] class extends Component
         return Company::query()
             ->withCount([
                 'users as clients_count' => fn ($query) => $query->where('type', UserType::Client),
+                'users as subcontractors_count' => fn ($query) => $query->where('type', UserType::Subcontractor),
                 'projects',
             ])
             ->when($this->search !== '', fn ($query) => $query->whereContains('name', $this->search))
@@ -152,6 +153,7 @@ new #[Title('Companies')] class extends Component
         <flux:table.columns>
             <flux:table.column>{{ __('Name') }}</flux:table.column>
             <flux:table.column align="end">{{ __('Clients') }}</flux:table.column>
+            <flux:table.column align="end">{{ __('Subcontractors') }}</flux:table.column>
             <flux:table.column align="end">{{ __('Projects') }}</flux:table.column>
             <flux:table.column>{{ __('Status') }}</flux:table.column>
             <flux:table.column></flux:table.column>
@@ -162,6 +164,7 @@ new #[Title('Companies')] class extends Component
                 <flux:table.row :key="$company->id">
                     <flux:table.cell variant="strong">{{ $company->name }}</flux:table.cell>
                     <flux:table.cell align="end">{{ $company->clients_count }}</flux:table.cell>
+                    <flux:table.cell align="end" data-test="company-subcontractors-{{ $company->id }}">{{ $company->subcontractors_count }}</flux:table.cell>
                     <flux:table.cell align="end">{{ $company->projects_count }}</flux:table.cell>
                     <flux:table.cell>
                         @if ($company->isArchived())
@@ -188,7 +191,7 @@ new #[Title('Companies')] class extends Component
                 </flux:table.row>
             @empty
                 <flux:table.row>
-                    <flux:table.cell colspan="5" class="text-center">
+                    <flux:table.cell colspan="6" class="text-center">
                         {{ $search === '' ? __('No companies yet.') : __('No companies match your search.') }}
                     </flux:table.cell>
                 </flux:table.row>

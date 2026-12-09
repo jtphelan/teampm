@@ -98,6 +98,34 @@ class PostCommentTest extends TestCase
         Event::assertNotDispatched(CommentPosted::class);
     }
 
+    public function test_mentioning_someone_who_can_see_the_side_notifies_them_without_choosing_them(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $client = $this->userOfType(UserType::Client, $project);
+        $colleague = User::factory()->client($project->company)->create(['name' => 'Casey Client']);
+        $project->members()->attach($colleague);
+        Event::fake([CommentPosted::class]);
+
+        $comment = app(PostComment::class)->handle($client, $task, Side::Client, '<p>Over to you, <mark>@Casey Client</mark></p>', []);
+
+        $this->assertSame([$colleague->id], $comment->recipients()->pluck('users.id')->all());
+    }
+
+    public function test_a_subcontractor_naming_a_client_notifies_nobody(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
+        $client = User::factory()->client($project->company)->create(['name' => 'Casey Client']);
+        $project->members()->attach($client);
+        Event::fake([CommentPosted::class]);
+
+        $comment = app(PostComment::class)->handle($subcontractor, $task, Side::Subcontractor, '<p>Ask <mark>@Casey Client</mark></p>', []);
+
+        $this->assertSame([], $comment->recipients()->pluck('users.id')->all());
+    }
+
     public function test_rejects_an_empty_comment_without_files(): void
     {
         $project = Project::factory()->create();

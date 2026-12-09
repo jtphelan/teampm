@@ -105,6 +105,21 @@ class TaskPanelTest extends TestCase
             ->assertDontSeeHtml('task-detail-'.$task->id);
     }
 
+    public function test_the_flyout_stays_mounted_when_the_page_refreshes_after_a_task_update(): void
+    {
+        $project = Project::factory()->create();
+        $task = Task::factory()->for(TaskList::factory()->for($project))->create();
+
+        $page = Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::projects.show', ['project' => $project, 'task' => $task]);
+        $panel = $page->snapshot['memo']['children']['task-panel'] ?? null;
+
+        $page->dispatch('task-updated', taskId: $task->id);
+
+        $this->assertNotNull($panel);
+        $this->assertSame($panel, $page->snapshot['memo']['children']['task-panel'] ?? null);
+    }
+
     public function test_the_task_id_cannot_be_set_from_the_browser(): void
     {
         $project = Project::factory()->create();

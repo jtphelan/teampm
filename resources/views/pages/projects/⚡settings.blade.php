@@ -191,7 +191,7 @@ new class extends Component
 ?>
 
 <x-slot:breadcrumbs>
-    <livewire:navigation.breadcrumbs :project="$project" />
+    <livewire:navigation.breadcrumbs :project="$project" wire:key="page-breadcrumbs" />
 </x-slot:breadcrumbs>
 
 <div class="mx-auto max-w-3xl space-y-8">
@@ -313,7 +313,7 @@ new class extends Component
 
     <flux:separator />
 
-    <livewire:projects.submission-settings :project="$project" />
+    <livewire:projects.submission-settings :project="$project" wire:key="submission-settings" />
 
     @unless ($project->isArchived())
         <flux:separator />

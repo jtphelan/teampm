@@ -36,6 +36,7 @@ class PostComment
     public function __construct(
         private SanitizeHtml $sanitizeHtml,
         private NotifiableUsers $notifiableUsers,
+        private MentionableUsers $mentionableUsers,
         private StoreAttachment $storeAttachment,
         private CopyAttachment $copyAttachment,
         private RecordActivity $recordActivity,
@@ -44,6 +45,8 @@ class PostComment
     /**
      * Post a comment on one side of a task, with its notified users and files. Transferring a comment (admins only)
      * posts it on the other side of the same task and copies only the chosen files from the source comment.
+     *
+     * Everyone the comment @mentions (MentionableUsers) is notified too, whether or not they were in the notify list.
      *
      * Email replies arrive as escaped text wrapped in HTML by the caller; they are sanitized like editor HTML.
      *
@@ -79,7 +82,10 @@ class PostComment
             throw ValidationException::withMessages(['body' => __('Write a comment or attach a file.')]);
         }
 
-        $recipientIds = $this->recipientIds($task, $side, $author, $notifyUserIds);
+        $recipientIds = array_values(array_unique([
+            ...$this->recipientIds($task, $side, $author, $notifyUserIds),
+            ...$this->mentionableUsers->in($bodyText, $task, $side, $author)->modelKeys(),
+        ]));
 
         $rateLimitKey = 'web-comments:'.$author->getKey();
 

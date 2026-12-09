@@ -235,7 +235,7 @@ class ProjectBoardTest extends TestCase
         $this->board($this->userOfType(UserType::Client, $project), $project)
             ->assertSeeHtml('data-test="task-board"')
             ->assertDontSeeHtml('wire:sort')
-            ->assertDontSeeHtml('data-board-handle');
+            ->assertDontSeeHtml('data-draggable');
     }
 
     public function test_subcontractors_drag_only_between_the_unfinished_columns(): void
@@ -254,7 +254,7 @@ class ProjectBoardTest extends TestCase
         $this->assertStringNotContainsString('wire:sort:group-id="completed"', $html);
         $this->assertStringContainsString('wire:sort:item="'.$open->id.'"', $html);
         $this->assertStringNotContainsString('wire:sort:item="'.$done->id.'"', $html);
-        $this->assertSame(1, substr_count($html, 'wire:sort:handle'));
+        $this->assertSame(1, substr_count($html, 'data-draggable'));
     }
 
     public function test_admins_drag_every_card_between_every_column(): void
@@ -271,7 +271,7 @@ class ProjectBoardTest extends TestCase
         $this->assertStringContainsString('wire:sort:group-id="completed"', $html);
         $this->assertStringContainsString('wire:sort:item="'.$open->id.'"', $html);
         $this->assertStringContainsString('wire:sort:item="'.$done->id.'"', $html);
-        $this->assertSame(2, substr_count($html, 'wire:sort:handle'));
+        $this->assertSame(2, substr_count($html, 'data-draggable'));
     }
 
     public function test_admin_moves_a_card_into_and_out_of_completed(): void

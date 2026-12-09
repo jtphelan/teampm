@@ -422,6 +422,34 @@ class TaskDetailTest extends TestCase
         $this->assertEqualsCanonicalizing([$member->id, $otherSide->id], $task->assignees()->pluck('users.id')->all());
     }
 
+    /**
+     * @return array<string, array{int, string|null, bool}>
+     */
+    public static function dueDates(): array
+    {
+        return [
+            'open, due yesterday' => [-1, null, true],
+            'open, due today' => [0, null, false],
+            'completed, due yesterday' => [-1, 'completed', false],
+        ];
+    }
+
+    #[DataProvider('dueDates')]
+    public function test_the_due_date_is_marked_overdue_once_an_open_task_is_past_it(int $daysFromToday, ?string $state, bool $overdue): void
+    {
+        $this->freezeTime();
+        $project = Project::factory()->create();
+        $task = Task::factory()->for(TaskList::factory()->for($project))
+            ->when($state !== null, fn ($factory) => $factory->{$state}())
+            ->create(['due_on' => now()->addDays($daysFromToday)]);
+        $viewer = User::factory()->admin()->create(['timezone' => 'UTC']);
+
+        $detail = Livewire::actingAs($viewer)->test('tasks.detail', ['task' => $task]);
+
+        $detail->assertSeeHtml('data-test="task-due-on"');
+        $overdue ? $detail->assertSeeHtml('data-overdue') : $detail->assertDontSeeHtml('data-overdue');
+    }
+
     public function test_client_sets_the_priority_and_due_date_of_a_task_someone_else_created(): void
     {
         $project = Project::factory()->create();

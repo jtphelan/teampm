@@ -375,9 +375,6 @@ new class extends Component
                     />
                 </flux:file-upload>
 
-                <flux:error name="uploads" />
-                <flux:error name="uploads.*" />
-
                 @if ($uploads !== [])
                     <div class="flex flex-col gap-2">
                         @foreach ($uploads as $index => $upload)

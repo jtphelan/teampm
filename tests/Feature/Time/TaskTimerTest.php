@@ -5,11 +5,13 @@ namespace Tests\Feature\Time;
 use App\Enums\UserType;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TaskList;
 use App\Models\TimeEntry;
 use App\Models\Timer;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Livewire\Livewire;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Actions\Concerns\InteractsWithActions;
 use Tests\Feature\Policies\Concerns\InteractsWithPolicies;
 use Tests\TestCase;
@@ -82,6 +84,55 @@ class TaskTimerTest extends TestCase
             ->assertSeeInOrder(['Your time', '0:30', 'Task total', '2:05']);
     }
 
+    public function test_admins_see_how_far_the_task_total_runs_over_the_estimate(): void
+    {
+        $project = Project::factory()->create();
+        $task = Task::factory()->for(TaskList::factory()->for($project))->create(['estimated_minutes' => 60]);
+        $admin = $this->userOfType(UserType::Admin);
+        TimeEntry::factory()->for($task)->for(User::factory()->subcontractor())->create(['minutes' => 95]);
+        TimeEntry::factory()->for($task)->for($admin)->create(['minutes' => 30]);
+
+        Livewire::actingAs($admin)->test('time.task-timer', ['task' => $task])
+            ->assertSeeInOrder(['Task total', '2:05', 'Overage', '1:05']);
+    }
+
+    public function test_a_subcontractors_overage_counts_only_their_own_time(): void
+    {
+        $project = Project::factory()->create();
+        $task = Task::factory()->for(TaskList::factory()->for($project))->create(['estimated_minutes' => 60]);
+        $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
+        TimeEntry::factory()->for($task)->for($subcontractor)->create(['minutes' => 75]);
+        TimeEntry::factory()->for($task)->create(['minutes' => 437]);
+
+        Livewire::actingAs($subcontractor)->test('time.task-timer', ['task' => $task])
+            ->assertSeeInOrder(['Your time', '1:15', 'Overage', '0:15'])
+            ->assertDontSee('7:32');
+    }
+
+    /**
+     * @return array<string, array{int|null}>
+     */
+    public static function estimatesNotExceeded(): array
+    {
+        return [
+            'no estimate' => [null],
+            'total equal to the estimate' => [125],
+        ];
+    }
+
+    #[DataProvider('estimatesNotExceeded')]
+    public function test_shows_no_overage_until_the_total_passes_an_estimate(?int $estimate): void
+    {
+        $project = Project::factory()->create();
+        $task = Task::factory()->for(TaskList::factory()->for($project))->create(['estimated_minutes' => $estimate]);
+        $admin = $this->userOfType(UserType::Admin);
+        TimeEntry::factory()->for($task)->for($admin)->create(['minutes' => 125]);
+
+        Livewire::actingAs($admin)->test('time.task-timer', ['task' => $task])
+            ->assertSee('2:05')
+            ->assertDontSeeHtml('data-test="task-time-overage"');
+    }
+
     public function test_starting_creates_the_timer_and_announces_it(): void
     {
         $this->travelTo('2026-11-26 10:00:00');
@@ -131,7 +182,7 @@ class TaskTimerTest extends TestCase
         $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
         Timer::factory()->for($subcontractor)->for($task)->create(['started_at' => '2026-11-26 10:00:00']);
 
-        Livewire::actingAs($subcontractor)->test('time.task-timer', ['task' => $task])
+        $component = Livewire::actingAs($subcontractor)->test('time.task-timer', ['task' => $task])
             ->assertSee('0:30:00')
             ->call('stop')
             ->assertDispatched('timer-changed')
@@ -139,8 +190,26 @@ class TaskTimerTest extends TestCase
             ->assertDontSee('data-test="task-timer-running"', false)
             ->assertSee('0:30');
 
-        $this->assertSame(30, TimeEntry::query()->sole()->minutes);
+        $entry = TimeEntry::query()->sole();
+        $component->assertDispatched('timer-stopped', entryId: $entry->id);
+        $this->assertSame(30, $entry->minutes);
         $this->assertSame(0, Timer::query()->count());
+    }
+
+    public function test_shows_an_entry_changed_elsewhere_once_told_time_was_logged_on_the_task(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
+        $entry = TimeEntry::factory()->for($subcontractor)->for($task)->create(['description' => 'Header layout']);
+
+        $component = Livewire::actingAs($subcontractor)->test('time.task-timer', ['task' => $task])
+            ->assertSee('Header layout');
+
+        $entry->update(['description' => 'Header layout and mobile menu']);
+
+        $component->dispatch('time-logged', taskId: $task->id)
+            ->assertSee('Header layout and mobile menu');
     }
 
     public function test_logging_time_creates_an_entry_from_hours_and_minutes(): void

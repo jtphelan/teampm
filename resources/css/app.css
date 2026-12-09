@@ -29,6 +29,20 @@
     --color-accent-foreground: var(--color-white);
 }
 
+/*
+ * Number inputs without the browser's stepper arrows, for narrow fields such as the estimate's hours and minutes:
+ * Chrome reserves the arrows' width even while they are hidden, which cut off a second digit.
+ */
+@utility no-spinners {
+    appearance: textfield;
+
+    &::-webkit-inner-spin-button,
+    &::-webkit-outer-spin-button {
+        appearance: none;
+        margin: 0;
+    }
+}
+
 @layer theme {
     .dark {
         --color-accent: var(--color-green-600);
@@ -150,8 +164,13 @@ select:focus[data-flux-control] {
         @apply bg-transparent p-0 text-inherit;
     }
 
-    .rich-text mark {
-        @apply rounded-sm bg-yellow-200 px-0.5 text-inherit dark:bg-yellow-400/30;
+    /*
+     * <mark> is how an @mention is stored (resources/js/mentions.js): the editor's toolbar offers no highlighting, so
+     * marks are styled as mentions, in comments and in the editor alike.
+     */
+    .rich-text mark,
+    ui-editor-content mark {
+        @apply rounded-sm bg-accent/15 px-0.5 font-medium text-accent-content dark:bg-accent/25;
     }
 
     .rich-text hr {

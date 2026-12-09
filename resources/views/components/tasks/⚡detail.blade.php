@@ -561,6 +561,7 @@ new class extends Component
             $can = $this->permissions;
             $taskUrl = route('projects.tasks.show', [$task->project, $task]);
             $isCompleted = $task->status === TaskStatus::Completed;
+            $isOverdue = $task->isOverdueFor(auth()->user());
         @endphp
 
         <header class="space-y-4">
@@ -712,13 +713,25 @@ new class extends Component
                     </dd>
 
                     <dt class="text-zinc-500 dark:text-zinc-400">{{ __('Due date') }}</dt>
-                    <dd class="min-w-0">
+                    <dd
+                        @class([
+                            'min-w-0',
+                            '[&_[data-flux-date-picker-button]>svg]:text-red-500! [&_ui-selected-date]:font-medium [&_ui-selected-date]:text-red-600! dark:[&_ui-selected-date]:text-red-400!' => $isOverdue,
+                        ])
+                        data-test="task-due-on"
+                        @if ($isOverdue) data-overdue @endif
+                    >
                         @if ($can['dueOn'])
-                            <flux:date-picker wire:model.live="dueOn" clearable :placeholder="__('No due date')" :aria-label="__('Due date')" />
+                            <flux:date-picker wire:model.live="dueOn" clearable :placeholder="__('No due date')" :aria-label="$isOverdue ? __('Due date (overdue)') : __('Due date')" />
 
                             <flux:error name="dueOn" />
                         @elseif ($task->due_on)
-                            <span class="text-zinc-800 dark:text-white">{{ $task->due_on->format('M j, Y') }}</span>
+                            <span @class(['font-medium text-red-600 dark:text-red-400' => $isOverdue, 'text-zinc-800 dark:text-white' => ! $isOverdue])>
+                                {{ $task->due_on->format('M j, Y') }}
+                                @if ($isOverdue)
+                                    <span class="sr-only">{{ __('(overdue)') }}</span>
+                                @endif
+                            </span>
                         @else
                             <span class="text-zinc-400 dark:text-zinc-500">{{ __('None') }}</span>
                         @endif
@@ -759,13 +772,13 @@ new class extends Component
                         @if ($can['estimate'])
                             <div class="flex items-center gap-2">
                                 <flux:input.group>
-                                    <flux:input type="number" min="0" inputmode="numeric" wire:model.live.blur="estimateHours" :aria-label="__('Estimated hours')" />
-                                    <flux:input.group.suffix>{{ __('h') }}</flux:input.group.suffix>
+                                    <flux:input type="number" min="0" inputmode="numeric" wire:model.live.blur="estimateHours" placeholder="0" :aria-label="__('Estimated hours')" class:input="no-spinners" />
+                                    <flux:input.group.suffix class="px-3!">{{ __('h') }}</flux:input.group.suffix>
                                 </flux:input.group>
 
                                 <flux:input.group>
-                                    <flux:input type="number" min="0" max="59" inputmode="numeric" wire:model.live.blur="estimateMinutes" :aria-label="__('Estimated minutes')" />
-                                    <flux:input.group.suffix>{{ __('m') }}</flux:input.group.suffix>
+                                    <flux:input type="number" min="0" max="59" inputmode="numeric" wire:model.live.blur="estimateMinutes" placeholder="0" :aria-label="__('Estimated minutes')" class:input="no-spinners" />
+                                    <flux:input.group.suffix class="px-3!">{{ __('m') }}</flux:input.group.suffix>
                                 </flux:input.group>
                             </div>
 

@@ -33,7 +33,7 @@
         </button>
 
         <flux:popover class="rounded-xl shadow-xl">
-            <x-user-card :user="$user" />
+            <x-user-card :user="$user" :viewer="$viewer" />
         </flux:popover>
     </flux:dropdown>
 @else

@@ -265,6 +265,24 @@ class CommentThreadTest extends TestCase
         $this->assertNotContains($subcontractor->id, $thread->instance()->notifyOptions->modelKeys());
     }
 
+    public function test_the_composer_offers_to_mention_only_other_people_who_can_see_its_side(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $subcontractor = $this->userOfType(UserType::Subcontractor, $project);
+        $colleague = User::factory()->subcontractor()->create(['name' => 'Riley Subname']);
+        $client = User::factory()->client($project->company)->create(['name' => 'Casey Clientname']);
+        $project->members()->attach([$colleague->id, $client->id]);
+
+        $thread = Livewire::actingAs($subcontractor)->test('comments.thread', ['task' => $task]);
+
+        $thread->assertSeeHtml('data-test="mention-picker"')->assertDontSee('Casey Clientname');
+        $mentionable = array_column($thread->instance()->mentionOptions[Side::Subcontractor->value], 'id');
+        $this->assertContains($colleague->id, $mentionable);
+        $this->assertNotContains($client->id, $mentionable);
+        $this->assertNotContains($subcontractor->id, $mentionable);
+    }
+
     public function test_notifying_someone_who_cannot_see_the_side_is_rejected(): void
     {
         $project = Project::factory()->create();

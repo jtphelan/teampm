@@ -213,9 +213,6 @@ new #[Layout('layouts::auth'), Title('Send a request')] class extends Component
                         @endforeach
                     </div>
                 @endif
-
-                <flux:error name="attachments" />
-                <flux:error name="attachments.*" />
             </div>
 
             <div class="hidden" aria-hidden="true">

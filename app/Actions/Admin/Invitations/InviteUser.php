@@ -24,8 +24,9 @@ class InviteUser
      * Invite a person by email. The invitation expires after seven days, and accepting it creates the account with the
      * given type, company and project memberships. Inviting an address again replaces its pending invitation.
      *
-     * Clients need an active company and may only join that company's projects. Subcontractors never have a company,
-     * and admins have neither a company nor memberships (they see every project), so those are dropped.
+     * Clients need an active company and may only join that company's projects. A subcontractor's company is optional
+     * and changes no access (it tells admins which firm they work through), so they may join any project. Admins have
+     * neither a company nor memberships (they see every project), so those are dropped.
      *
      * @param  array<int, int|string>  $projectIds
      *
@@ -37,7 +38,7 @@ class InviteUser
         Gate::forUser($actor)->authorize('create', Invitation::class);
 
         $email = Str::lower(trim($email));
-        $company = $type === UserType::Client ? $company : null;
+        $company = $type === UserType::Admin ? null : $company;
         $projectIds = $type === UserType::Admin ? [] : array_values(array_unique(array_map(intval(...), $projectIds)));
 
         Validator::make(['email' => $email, 'company' => $company?->getKey()], [
@@ -49,10 +50,12 @@ class InviteUser
         ])->validate();
 
         if ($company?->isArchived()) {
-            throw ValidationException::withMessages(['company' => __('An archived company can’t take on new clients.')]);
+            throw ValidationException::withMessages(['company' => $type === UserType::Client
+                ? __('An archived company can’t take on new clients.')
+                : __('An archived company can’t take on new subcontractors.')]);
         }
 
-        $this->ensureProjectsAreJoinable($projectIds, $company);
+        $this->ensureProjectsAreJoinable($projectIds, $type === UserType::Client ? $company : null);
 
         $invitation = new Invitation([
             'email' => $email,
@@ -79,7 +82,7 @@ class InviteUser
      *
      * @throws ValidationException when a project is missing or archived, or belongs to another company than a client's
      */
-    private function ensureProjectsAreJoinable(array $projectIds, ?Company $company): void
+    private function ensureProjectsAreJoinable(array $projectIds, ?Company $clientCompany): void
     {
         if ($projectIds === []) {
             return;
@@ -90,7 +93,7 @@ class InviteUser
         $message = match (true) {
             $projects->count() !== count($projectIds) => __('Choose existing projects.'),
             $projects->contains(fn (Project $project): bool => $project->isArchived()) => __('Choose active projects.'),
-            $company !== null && $projects->contains(fn (Project $project): bool => $project->company_id !== $company->id) => __('A client can only join projects of their own company.'),
+            $clientCompany !== null && $projects->contains(fn (Project $project): bool => $project->company_id !== $clientCompany->id) => __('A client can only join projects of their own company.'),
             default => null,
         };
 

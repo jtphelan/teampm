@@ -65,13 +65,13 @@ class UserFactory extends Factory
     }
 
     /**
-     * Indicate that the user is a subcontractor, who belongs to no company.
+     * Indicate that the user is a subcontractor, working through the given company or through none.
      */
-    public function subcontractor(): static
+    public function subcontractor(?Company $company = null): static
     {
         return $this->state(fn (array $attributes) => [
             'type' => UserType::Subcontractor,
-            'company_id' => null,
+            'company_id' => $company?->id,
         ]);
     }
 

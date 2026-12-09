@@ -162,6 +162,49 @@ class PeoplePageTest extends TestCase
         $this->assertDatabaseMissing('project_user', ['project_id' => $project->id, 'user_id' => $client->id]);
     }
 
+    public function test_admin_gives_a_subcontractor_a_company_that_the_list_shows_and_the_search_matches(): void
+    {
+        $firm = Company::factory()->create(['name' => 'Overseer Partners']);
+        $subcontractor = User::factory()->subcontractor()->create(['name' => 'Sam Sub']);
+        User::factory()->subcontractor()->create(['name' => 'Riley Sub']);
+
+        $people = Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.people')
+            ->set('tab', UserType::Subcontractor->value)
+            ->call('edit', $subcontractor->id)
+            ->assertSeeHtml('data-test="edit-company"')
+            ->set('editCompanyId', (string) $firm->id)
+            ->call('saveEdit')
+            ->assertHasNoErrors();
+
+        $this->assertSame($firm->id, $subcontractor->fresh()?->company_id);
+
+        $people->set('search', 'overseer')
+            ->assertSee(['Sam Sub', 'Overseer Partners'])
+            ->assertDontSee('Riley Sub');
+    }
+
+    public function test_admin_invites_a_subcontractor_through_a_company(): void
+    {
+        $firm = Company::factory()->create();
+        $project = Project::factory()->create();
+
+        Livewire::actingAs(User::factory()->admin()->create())
+            ->test('pages::admin.people')
+            ->call('openInvitation')
+            ->set('inviteEmail', 'sam@example.com')
+            ->set('inviteType', UserType::Subcontractor->value)
+            ->set('inviteProjectIds', [(string) $project->id])
+            ->set('inviteCompanyId', (string) $firm->id)
+            ->assertSet('inviteProjectIds', [(string) $project->id])
+            ->call('invite')
+            ->assertHasNoErrors();
+
+        $invitation = Invitation::query()->sole();
+        $this->assertSame($firm->id, $invitation->company_id);
+        $this->assertSame([$project->id], $invitation->project_ids);
+    }
+
     public function test_admin_deactivates_and_reactivates_a_person_after_confirming(): void
     {
         $subcontractor = User::factory()->subcontractor()->create();

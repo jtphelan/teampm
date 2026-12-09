@@ -449,13 +449,13 @@ new class extends Component
                 >
                     <div class="flex items-center gap-2">
                         <flux:input.group>
-                            <flux:input type="number" min="0" inputmode="numeric" wire:model="estimateHours" :aria-label="__('Estimated hours')" data-autofocus />
-                            <flux:input.group.suffix>{{ __('h') }}</flux:input.group.suffix>
+                            <flux:input type="number" min="0" inputmode="numeric" wire:model="estimateHours" placeholder="0" :aria-label="__('Estimated hours')" class:input="no-spinners" data-autofocus />
+                            <flux:input.group.suffix class="px-3!">{{ __('h') }}</flux:input.group.suffix>
                         </flux:input.group>
 
                         <flux:input.group>
-                            <flux:input type="number" min="0" max="59" inputmode="numeric" wire:model="estimateMinutes" :aria-label="__('Estimated minutes')" />
-                            <flux:input.group.suffix>{{ __('m') }}</flux:input.group.suffix>
+                            <flux:input type="number" min="0" max="59" inputmode="numeric" wire:model="estimateMinutes" placeholder="0" :aria-label="__('Estimated minutes')" class:input="no-spinners" />
+                            <flux:input.group.suffix class="px-3!">{{ __('m') }}</flux:input.group.suffix>
                         </flux:input.group>
                     </div>
 

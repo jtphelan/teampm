@@ -30,7 +30,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 - **Side** (`App\Enums\Side`): `Client` (code `c`) or `Subcontractor` (code `s`).
   - Admins have both sides, clients have `Client`, subcontractors have `Subcontractor`.
   - Comments have one side. Attachments have an `audience`: Client, Subcontractor or Both. Project files (and notebooks) may also be Admins only.
-- **Company**: a client company. Client users belong to one, and every project belongs to one.
+- **Company**: a client company. Client users belong to one, and every project belongs to one. A subcontractor may also belong to one (the firm they work through); it's shown to admins only and grants no access.
 - **Hidden flags**: `hidden_from_clients` and `hidden_from_subcontractors`, on tasks and on task lists.
 - **Comment transfer**: an admin-only action that copies a comment into the other side's composer for editing before posting. It sets `comments.transferred_from_id`.
 - **Public submission**: a task sent through a project's public form (`/submit/{slug}`) or API (`POST /api/v1/submissions`, project key) by someone not signed in. Allowed senders are the project's client members and addresses on its approved domains. An unverified address confirms by email first (`task_submissions`), which creates a passwordless, verified client account that joins the project. The task is created through `CreateTask` as that client. The pages and API are never indexed or linked publicly.

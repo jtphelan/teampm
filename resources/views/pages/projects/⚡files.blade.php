@@ -298,7 +298,7 @@ new class extends Component
 ?>
 
 <x-slot:breadcrumbs>
-    <livewire:navigation.breadcrumbs :project="$project" section="files" />
+    <livewire:navigation.breadcrumbs :project="$project" section="files" wire:key="page-breadcrumbs" />
 </x-slot:breadcrumbs>
 
 <div class="mx-auto max-w-5xl space-y-8">
@@ -330,9 +330,6 @@ new class extends Component
                     inline
                 />
             </flux:file-upload>
-
-            <flux:error name="uploads" />
-            <flux:error name="uploads.*" />
 
             @if ($uploads !== [])
                 <div class="flex flex-col gap-2">

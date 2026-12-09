@@ -45,6 +45,18 @@ class UserCardTest extends TestCase
         $view->assertSeeHtml('data-test="user-card"')->assertSee('Subcontractor');
     }
 
+    public function test_only_admins_see_the_company_a_subcontractor_works_through(): void
+    {
+        $sub = User::factory()->subcontractor(Company::factory()->create(['name' => 'Overseer Partners']))->create();
+
+        $this->blade(self::CHIP_WITH_CARD, ['user' => $sub, 'viewer' => User::factory()->admin()->create()])
+            ->assertSee('Subcontractor · Overseer Partners');
+
+        $this->blade(self::CHIP_WITH_CARD, ['user' => $sub, 'viewer' => User::factory()->subcontractor()->create()])
+            ->assertSeeHtml('data-test="user-card"')
+            ->assertDontSee('Overseer Partners');
+    }
+
     public function test_a_masked_person_gets_no_card_photo_or_contact_details(): void
     {
         $client = User::factory()->client()->create([

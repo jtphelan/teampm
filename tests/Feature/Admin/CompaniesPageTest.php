@@ -13,16 +13,19 @@ class CompaniesPageTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_lists_companies_with_their_client_and_project_counts(): void
+    public function test_lists_companies_with_their_client_subcontractor_and_project_counts(): void
     {
         $company = Company::factory()->create(['name' => 'Acme Corp']);
         User::factory()->client($company)->count(3)->create();
+        User::factory()->subcontractor($company)->count(4)->create();
         Project::factory()->for($company)->count(2)->create();
         Company::factory()->archived()->create(['name' => 'Old Client Ltd']);
 
-        Livewire::actingAs(User::factory()->admin()->create())
+        $page = Livewire::actingAs(User::factory()->admin()->create())
             ->test('pages::admin.companies')
-            ->assertSeeInOrder(['Acme Corp', '3', '2', __('Active'), 'Old Client Ltd', '0', '0', __('Archived')]);
+            ->assertSeeInOrder(['Acme Corp', '3', '4', '2', __('Active'), 'Old Client Ltd', '0', '0', '0', __('Archived')]);
+
+        $this->assertMatchesRegularExpression('/data-test="company-subcontractors-'.$company->id.'"[^>]*>\s*4\s*</', $page->html());
     }
 
     public function test_search_narrows_the_list_by_name(): void

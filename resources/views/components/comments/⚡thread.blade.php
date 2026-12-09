@@ -2,6 +2,7 @@
 
 use App\Actions\Attachments\StoreAttachment;
 use App\Actions\Comments\DeleteComment;
+use App\Actions\Comments\MentionableUsers;
 use App\Actions\Comments\NotifiableUsers;
 use App\Actions\Comments\PostComment;
 use App\Actions\Comments\UpdateComment;
@@ -33,6 +34,10 @@ use Livewire\WithFileUploads;
  *
  * Admins can transfer a comment to the other side: its body is loaded into the other side's composer for editing,
  * its files are offered as unticked checkboxes, and posting goes through PostComment with the source comment.
+ *
+ * Typing "@" in the composer or while editing a comment offers the people the viewer may mention on that comment's
+ * side (MentionableUsers); a mention adds the person to the Notify picker, and PostComment and UpdateComment notify
+ * everyone mentioned.
  *
  * Opening the thread marks the viewer's notifications for comments they can see on this task as read and dispatches
  * notifications-read. Posting dispatches comment-posted {taskId}.
@@ -238,6 +243,38 @@ new class extends Component
         $task = $this->current;
 
         return $side === null || $task === null ? new Collection : app(NotifiableUsers::class)->for($task, $side);
+    }
+
+    /**
+     * The people the viewer may @mention, keyed by side value: on the composer's side and on the side of the comment
+     * being edited. Only ids and names reach the page.
+     *
+     * @return array<string, list<array{id: int, name: string}>>
+     */
+    #[Computed]
+    public function mentionOptions(): array
+    {
+        $task = $this->current;
+
+        if ($task === null) {
+            return [];
+        }
+
+        $sides = array_filter([
+            $this->composerSideValue,
+            $this->editingId === null ? null : $this->comments->firstWhere('id', $this->editingId)?->side,
+        ]);
+
+        $options = [];
+
+        foreach ($sides as $side) {
+            $options[$side->value] ??= app(MentionableUsers::class)->for($task, $side, $this->viewer())
+                ->map(fn (User $user): array => ['id' => $user->id, 'name' => $user->name])
+                ->values()
+                ->all();
+        }
+
+        return $options;
     }
 
     /**
@@ -590,6 +627,7 @@ new class extends Component
             $this->permissions,
             $this->composerSideValue,
             $this->notifyOptions,
+            $this->mentionOptions,
             $this->transferSource,
         );
     }
@@ -700,6 +738,7 @@ new class extends Component
                             :can="$permissions[$comment->id]"
                             :unified="$isUnified"
                             :editing="$editingId === $comment->id"
+                            :mentions="$editingId === $comment->id ? ($this->mentionOptions[$comment->side->value] ?? null) : null"
                             :transferred-from="$showsTransfers && $permissions[$comment->id]['transfer'] ? $comment->transferredFrom : null"
                             :transfers="$showsTransfers && $permissions[$comment->id]['transfer'] ? $comment->transfers : null"
                         />
@@ -761,8 +800,18 @@ new class extends Component
                 @endif
             </div>
 
-            <div class="space-y-2">
-                <x-rich-editor wire:model="body" :placeholder="__('Write a comment…')" :aria-label="__('Comment')" class="**:data-[slot=content]:min-h-28!" />
+            {{-- A mention also ticks the person in the Notify picker below. --}}
+            <div
+                class="space-y-2"
+                x-on:mention-added="$wire.notify.includes(String($event.detail.id)) || ($wire.notify = [...$wire.notify, String($event.detail.id)])"
+            >
+                <x-rich-editor
+                    wire:model="body"
+                    :placeholder="$composerSide === null ? __('Write a comment…') : __('Write a comment… Type @ to mention someone.')"
+                    :aria-label="__('Comment')"
+                    :mentions="$composerSide === null ? null : ($this->mentionOptions[$composerSide->value] ?? [])"
+                    class="**:data-[slot=content]:min-h-28!"
+                />
 
                 <flux:error name="body" />
             </div>
@@ -808,9 +857,6 @@ new class extends Component
                         @endforeach
                     </div>
                 @endif
-
-                <flux:error name="files" />
-                <flux:error name="files.*" />
             </div>
 
             @if ($composerSide !== null)

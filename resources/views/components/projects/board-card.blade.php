@@ -3,8 +3,9 @@
     viewer may see), `tags`, `taskList`, and the viewer-scoped `visible_comments_count` and `visible_attachments_count`.
 
     The title is the same plain link carrying `data-task-link` as a task row; resources/js/task-panel.js intercepts it to
-    open the flyout, so never add a click handler to it. `$draggable` adds the drag handle (the page decides it from
-    TaskPolicy), `$showList` the list's name, and `$canManage` (admins) the hidden-flag indicators.
+    open the flyout, so never add a click handler to it. `$draggable` (the page decides it from TaskPolicy) lets the
+    whole card be dragged to another column and shows a grip as the hint; the link still opens the flyout on a click.
+    `$showList` adds the list's name, and `$canManage` (admins) the hidden-flag indicators.
 
     Usage: <x-projects.board-card :task="$task" :project="$project" :viewer="$viewer" :draggable="true" wire:key="…" />
 --}}
@@ -18,18 +19,18 @@
 ])
 
 @php
-    $isOverdue = $task->status !== App\Enums\TaskStatus::Completed
-        && $task->due_on !== null
-        && $task->due_on->toDateString() < now($viewer->timezone)->toDateString();
+    $isOverdue = $task->isOverdueFor($viewer);
 @endphp
 
-<flux:kanban.card {{ $attributes->class('group') }} data-task-card="{{ $task->id }}">
+<flux:kanban.card
+    {{ $attributes->class(['group', 'cursor-grab active:cursor-grabbing' => $draggable]) }}
+    data-task-card="{{ $task->id }}"
+    :data-draggable="$draggable ? 'true' : null"
+>
     <div class="flex items-start gap-1.5">
         @if ($draggable)
             <span
-                wire:sort:handle
-                data-board-handle
-                class="-ms-1 mt-0.5 shrink-0 cursor-grab text-zinc-300 active:cursor-grabbing dark:text-zinc-500"
+                class="-ms-1 mt-0.5 shrink-0 text-zinc-300 group-hover:text-zinc-500 dark:text-zinc-500 dark:group-hover:text-zinc-300"
                 aria-hidden="true"
             >
                 <flux:icon.bars-2 variant="micro" />

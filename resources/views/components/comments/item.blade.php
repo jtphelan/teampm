@@ -16,6 +16,7 @@
     'can' => [],
     'unified' => false,
     'editing' => false,
+    'mentions' => null,
     'transferredFrom' => null,
     'transfers' => null,
 ])
@@ -103,7 +104,7 @@
     <div class="mt-3">
         @if ($editing)
             <div class="space-y-3">
-                <x-rich-editor wire:model="editBody" :aria-label="__('Edit comment')" class="**:data-[slot=content]:min-h-28!" wire:key="comment-editor-{{ $comment->id }}" />
+                <x-rich-editor wire:model="editBody" :aria-label="__('Edit comment')" :mentions="$mentions" class="**:data-[slot=content]:min-h-28!" wire:key="comment-editor-{{ $comment->id }}" />
 
                 <flux:error name="editBody" />
 

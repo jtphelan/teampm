@@ -26,11 +26,13 @@ use Livewire\Component;
  * renders nothing for them (and every action refuses them with a 404).
  *
  * Admins see every entry on the task and its total; subcontractors see only their own entries and their own total
- * (TaskPolicy::viewTime). The elapsed time ticks in the browser from the timer's start; the server is only asked
- * when the timer starts or stops.
+ * (TaskPolicy::viewTime). When the total the viewer sees runs over the task's estimate, the overage shows under it;
+ * a subcontractor's overage is measured on their own time, so it never reveals anyone else's. The elapsed time ticks
+ * in the browser from the timer's start; the server is only asked when the timer starts or stops.
  *
  * Dispatches timer-changed after a start or stop, and time-logged {taskId} after an entry is logged, edited or
- * deleted. Listens for timer-changed, so a timer stopped from the top bar shows here.
+ * deleted. Listens for timer-changed, so a timer stopped from the top bar shows here, and for task-updated, so a
+ * changed estimate shows here.
  */
 new class extends Component
 {
@@ -65,6 +67,17 @@ new class extends Component
     public function refreshTimer(): void
     {
         unset($this->runningTimer);
+    }
+
+    /**
+     * The flyout's fields changed this task (its estimate, perhaps): re-render with the uncached computed properties.
+     */
+    #[On('task-updated')]
+    public function refreshTask(?int $taskId = null): void
+    {
+        if ($taskId !== $this->task->getKey()) {
+            $this->skipRender();
+        }
     }
 
     /**
@@ -162,6 +175,24 @@ new class extends Component
         }
 
         return (int) TimeEntry::query()->visibleTo($this->viewer())->where('task_id', $this->task->getKey())->sum('minutes');
+    }
+
+    /**
+     * How many minutes the total the viewer sees (everyone's for admins, their own for subcontractors) runs over the
+     * task's estimate, or null when there is no estimate or the total is within it.
+     */
+    #[Computed]
+    public function overageMinutes(): ?int
+    {
+        $estimate = $this->current?->estimated_minutes;
+
+        if ($estimate === null || $estimate <= 0) {
+            return null;
+        }
+
+        $total = $this->taskMinutes ?? $this->ownMinutes;
+
+        return $total > $estimate ? $total - $estimate : null;
     }
 
     #[Computed]
@@ -400,6 +431,11 @@ new class extends Component
                     <dt class="text-zinc-500 dark:text-zinc-400">{{ __('Task total') }}</dt>
                     <dd class="text-end font-medium tabular-nums text-zinc-800 dark:text-white" data-test="task-time-total">{{ Duration::clock($this->taskMinutes) }}</dd>
                 @endif
+
+                @if ($this->overageMinutes !== null)
+                    <dt class="text-red-600 dark:text-red-400">{{ __('Overage') }}</dt>
+                    <dd class="text-end font-medium tabular-nums text-red-600 dark:text-red-400" data-test="task-time-overage">{{ Duration::clock($this->overageMinutes) }}</dd>
+                @endif
             </dl>
 
             @if ($entries->isNotEmpty())
@@ -451,10 +487,18 @@ new class extends Component
 
                 <flux:field>
                     <flux:label>{{ __('Duration') }}</flux:label>
+                    <flux:description>{{ __('Whole hours (0–24) and minutes (0–59). For 1½ hours, enter 1 and 30.') }}</flux:description>
 
-                    <div class="flex items-center gap-2">
-                        <flux:input type="number" min="0" max="24" inputmode="numeric" wire:model="logHours" :aria-label="__('Hours')" :placeholder="__('Hours')" />
-                        <flux:input type="number" min="0" max="59" inputmode="numeric" wire:model="logMinutes" :aria-label="__('Minutes')" :placeholder="__('Minutes')" />
+                    <div class="grid grid-cols-2 gap-2">
+                        <flux:input.group>
+                            <flux:input type="number" min="0" max="24" inputmode="numeric" wire:model="logHours" placeholder="0" :aria-label="__('Hours')" />
+                            <flux:input.group.suffix>{{ __('hours') }}</flux:input.group.suffix>
+                        </flux:input.group>
+
+                        <flux:input.group>
+                            <flux:input type="number" min="0" max="59" inputmode="numeric" wire:model="logMinutes" placeholder="0" :aria-label="__('Minutes')" />
+                            <flux:input.group.suffix>{{ __('minutes') }}</flux:input.group.suffix>
+                        </flux:input.group>
                     </div>
 
                     <flux:error name="logHours" />

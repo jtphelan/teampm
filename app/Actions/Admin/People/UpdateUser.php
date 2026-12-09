@@ -20,12 +20,14 @@ class UpdateUser
     public function __construct(private RemoveProjectMember $removeProjectMember) {}
 
     /**
-     * Update a person's name and timezone, and a client's company. A user's type never changes after creation.
+     * Update a person's name and timezone, and the company of a client or subcontractor. A user's type never changes
+     * after creation.
      *
      * Moving a client to another company removes them from every project of other companies (and unassigns them from
-     * those projects' tasks), so a client is only ever a member of their own company's projects.
+     * those projects' tasks), so a client is only ever a member of their own company's projects. A subcontractor's
+     * company is optional and only tells admins which firm they work through: it changes no access.
      *
-     * @param  array<string, mixed>  $input  name, timezone and, for clients, company_id
+     * @param  array<string, mixed>  $input  name, timezone and, for clients and subcontractors, company_id
      *
      * @throws AuthorizationException when the actor may not manage people
      * @throws ValidationException when the input is invalid
@@ -34,23 +36,27 @@ class UpdateUser
     {
         Gate::forUser($actor)->authorize('update', $user);
 
-        /** @var array{name: string, timezone: string, company_id?: int|string} $validated */
+        /** @var array{name: string, timezone: string, company_id?: int|string|null} $validated */
         $validated = Validator::make($input, [
             'name' => $this->nameRules(),
             'timezone' => ['required', 'string', 'timezone:all'],
-            'company_id' => $user->isClient()
-                ? ['required', 'integer', Rule::exists(Company::class, 'id')]
-                : ['exclude'],
+            'company_id' => match (true) {
+                $user->isClient() => ['required', 'integer', Rule::exists(Company::class, 'id')],
+                $user->isSubcontractor() => ['nullable', 'integer', Rule::exists(Company::class, 'id')],
+                default => ['exclude'],
+            },
         ], [
             'company_id.required' => __('Choose the client’s company.'),
         ])->validate();
 
         $companyId = isset($validated['company_id']) ? (int) $validated['company_id'] : null;
-        $changesCompany = $companyId !== null && $companyId !== $user->company_id;
+        $changesCompany = array_key_exists('company_id', $validated) && $companyId !== $user->company_id;
 
-        if ($changesCompany && Company::query()->whereKey($companyId)->whereNotNull('archived_at')->exists()) {
+        if ($changesCompany && $companyId !== null && Company::query()->whereKey($companyId)->whereNotNull('archived_at')->exists()) {
             throw ValidationException::withMessages([
-                'company_id' => __('An archived company can’t take on new clients.'),
+                'company_id' => $user->isClient()
+                    ? __('An archived company can’t take on new clients.')
+                    : __('An archived company can’t take on new subcontractors.'),
             ]);
         }
 
@@ -66,7 +72,7 @@ class UpdateUser
 
             $user->save();
 
-            if (! $changesCompany) {
+            if (! $changesCompany || ! $user->isClient()) {
                 return;
             }
 

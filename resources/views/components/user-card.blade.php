@@ -1,19 +1,25 @@
 {{--
-    A person's mini profile: their photo, name, company (clients) or role (everyone else), and how to reach them.
+    A person's mini profile: their photo, name, company (clients) or role (everyone else), and how to reach them. A
+    subcontractor's company (the firm they work through) is added only for admin viewers.
     Contact details are left out for deactivated people.
 
     Only render this for a person the viewer may see (User::canSee). <x-user-chip :card="true"> does that check and
     shows this card in a hover popover; it never renders for a masked person.
 
-    Usage: <x-user-card :user="$comment->author" />
+    Usage: <x-user-card :user="$comment->author" :viewer="auth()->user()" />
 --}}
 @props([
     'user',
+    'viewer' => null,
 ])
 
 @php
     $isActive = $user->isActive();
-    $affiliation = $user->isClient() ? $user->company?->name : $user->type->label();
+    $affiliation = match (true) {
+        $user->isClient() => $user->company?->name,
+        $user->isSubcontractor() && $user->company !== null && $viewer?->isAdmin() => $user->type->label().' · '.$user->company->name,
+        default => $user->type->label(),
+    };
     $phones = array_filter([
         ['label' => __('Work'), 'icon' => 'phone', 'number' => $user->work_phone],
         ['label' => __('Mobile'), 'icon' => 'device-phone-mobile', 'number' => $user->mobile_phone],

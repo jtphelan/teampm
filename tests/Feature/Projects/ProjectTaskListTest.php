@@ -547,4 +547,22 @@ class ProjectTaskListTest extends TestCase
         $this->listPage($this->userOfType(UserType::Client, $project), $project)
             ->assertSee('This project has no task lists yet.');
     }
+
+    /**
+     * Livewire's generated keys drift between a full page load and later updates, so without an explicit key every
+     * change re-mounted the flyout and lost its state (an expanded history, the comment tab).
+     */
+    public function test_re_rendering_after_a_change_keeps_the_open_flyout(): void
+    {
+        $project = Project::factory()->create();
+        $task = Task::factory()->for(TaskList::factory()->for($project))->create();
+
+        $page = $this->listPage(User::factory()->admin()->create(), $project, ['task' => $task]);
+        $panel = $page->snapshot['memo']['children']['task-panel'] ?? null;
+
+        $page->dispatch('task-updated', taskId: $task->id);
+
+        $this->assertNotNull($panel);
+        $this->assertSame($panel, $page->snapshot['memo']['children']['task-panel'] ?? null);
+    }
 }

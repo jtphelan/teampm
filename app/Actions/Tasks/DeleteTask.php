@@ -2,13 +2,17 @@
 
 namespace App\Actions\Tasks;
 
+use App\Actions\Activity\RecordActivity;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 class DeleteTask
 {
+    public function __construct(private RecordActivity $recordActivity) {}
+
     /**
      * Move a task to the trash. It keeps its comments, files and time, and can be restored.
      *
@@ -18,6 +22,10 @@ class DeleteTask
     {
         Gate::forUser($actor)->authorize('delete', $task);
 
-        $task->delete();
+        DB::transaction(function () use ($actor, $task): void {
+            $task->delete();
+
+            $this->recordActivity->taskDeleted($actor, $task);
+        });
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Notebooks;
 
+use App\Actions\Activity\RecordActivity;
 use App\Actions\Notebooks\Concerns\InteractsWithNotebookFields;
 use App\Actions\SanitizeHtml;
 use App\Models\Notebook;
@@ -9,6 +10,7 @@ use App\Models\Project;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -17,7 +19,7 @@ class CreateNotebook
 {
     use InteractsWithNotebookFields;
 
-    public function __construct(private SanitizeHtml $sanitizeHtml) {}
+    public function __construct(private SanitizeHtml $sanitizeHtml, private RecordActivity $recordActivity) {}
 
     /**
      * Create a notebook in the project for an audience. The body is sanitized like every other rich text.
@@ -41,7 +43,12 @@ class CreateNotebook
             'audience' => $attributes['audience'],
             'author_id' => $actor->getKey(),
         ]);
-        $notebook->save();
+
+        DB::transaction(function () use ($actor, $notebook): void {
+            $notebook->save();
+
+            $this->recordActivity->notebookCreated($actor, $notebook);
+        });
 
         return $notebook;
     }

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Tasks;
 
+use App\Actions\Activity\RecordActivity;
 use App\Models\Tag;
 use App\Models\Task;
 use App\Models\User;
@@ -12,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class SyncTaskTags
 {
+    public function __construct(private RecordActivity $recordActivity) {}
+
     /**
      * Replace the task's tags. Every tag must already exist and be one the actor may use (Tag::usableBy); the tags
      * already on a task the actor can view always are.
@@ -32,11 +35,15 @@ class SyncTaskTags
             throw ValidationException::withMessages(['tags' => __('Choose existing tags.')]);
         }
 
-        $result = DB::transaction(fn (): array => $task->tags()->sync($ids));
+        return DB::transaction(function () use ($actor, $task, $ids): array {
+            $result = $task->tags()->sync($ids);
 
-        return [
-            'attached' => array_values(array_map(intval(...), $result['attached'])),
-            'detached' => array_values(array_map(intval(...), $result['detached'])),
-        ];
+            $attached = array_values(array_map(intval(...), $result['attached']));
+            $detached = array_values(array_map(intval(...), $result['detached']));
+
+            $this->recordActivity->taskTagsChanged($actor, $task, $attached, $detached);
+
+            return ['attached' => $attached, 'detached' => $detached];
+        });
     }
 }

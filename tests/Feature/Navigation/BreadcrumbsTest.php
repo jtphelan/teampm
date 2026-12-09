@@ -107,4 +107,15 @@ class BreadcrumbsTest extends TestCase
             ->assertSee('Visible task 12')
             ->assertDontSee('Client-only task');
     }
+
+    public function test_the_activity_section_links_to_the_project_activity_page(): void
+    {
+        $project = Project::factory()->create();
+
+        Livewire::actingAs($this->userOfType(UserType::Client, $project))
+            ->test('navigation.breadcrumbs', ['project' => $project, 'section' => 'activity'])
+            ->assertSeeHtml('data-segment="section"')
+            ->assertSeeHtml('href="'.route('projects.activity', $project).'"')
+            ->assertSee('Activity');
+    }
 }

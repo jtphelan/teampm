@@ -2,6 +2,7 @@
 
 namespace App\Actions\Attachments;
 
+use App\Actions\Activity\RecordActivity;
 use App\Enums\AttachmentAudience;
 use App\Models\Attachment;
 use App\Models\Comment;
@@ -17,7 +18,7 @@ use Throwable;
 
 class CopyAttachment
 {
-    public function __construct(private Filesystems $filesystems) {}
+    public function __construct(private Filesystems $filesystems, private RecordActivity $recordActivity) {}
 
     /**
      * Copy a file into a new, independent attachment on the same task for another audience, optionally as part of a
@@ -71,7 +72,11 @@ class CopyAttachment
         DB::afterRollBack(fn () => $disk->delete($path));
 
         try {
-            $copy->save();
+            DB::transaction(function () use ($copy): void {
+                $copy->save();
+
+                $this->recordActivity->fileUploaded($copy);
+            });
         } catch (Throwable $exception) {
             $disk->delete($path);
 

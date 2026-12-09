@@ -686,6 +686,8 @@ new class extends Component
                 <livewire:attachments.task-files :task="$task" :wire:key="'task-files-'.$task->id" />
 
                 <livewire:comments.thread :task="$task" :wire:key="'task-comments-'.$task->id" />
+
+                <livewire:tasks.history :task="$task" :wire:key="'task-history-'.$task->id" />
             </div>
 
             <aside class="order-1 shrink-0 space-y-8 lg:order-2 lg:w-80" aria-label="{{ __('Task details') }}">

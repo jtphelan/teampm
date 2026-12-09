@@ -2,6 +2,7 @@
 
 namespace App\Actions\Comments;
 
+use App\Actions\Activity\RecordActivity;
 use App\Actions\Attachments\CopyAttachment;
 use App\Actions\Attachments\StoreAttachment;
 use App\Actions\SanitizeHtml;
@@ -37,6 +38,7 @@ class PostComment
         private NotifiableUsers $notifiableUsers,
         private StoreAttachment $storeAttachment,
         private CopyAttachment $copyAttachment,
+        private RecordActivity $recordActivity,
     ) {}
 
     /**
@@ -110,6 +112,8 @@ class PostComment
             foreach ($attachmentsToCopy as $attachment) {
                 $this->copyAttachment->handle($author, $attachment, $audience, $comment);
             }
+
+            $this->recordActivity->commentPosted($comment, $task);
 
             return $comment;
         });

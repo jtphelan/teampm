@@ -2,6 +2,7 @@
 
 namespace App\Actions\Tasks;
 
+use App\Actions\Activity\RecordActivity;
 use App\Events\TaskAssigned;
 use App\Models\Task;
 use App\Models\User;
@@ -12,6 +13,8 @@ use Illuminate\Validation\ValidationException;
 
 class SyncTaskAssignees
 {
+    public function __construct(private RecordActivity $recordActivity) {}
+
     /**
      * Replace the assignees the actor can see. Assignees the actor can't see (a client never sees subcontractors, a
      * subcontractor never sees clients) stay assigned whatever the input says, so nobody changes or learns about the
@@ -36,9 +39,8 @@ class SyncTaskAssignees
             throw ValidationException::withMessages(['assignees' => __('Choose existing people to assign.')]);
         }
 
-        $keptIds = $task->assignees()->get()
-            ->reject(fn (User $assignee): bool => $actor->canSee($assignee))
-            ->modelKeys();
+        $current = $task->assignees()->get()->keyBy('id');
+        $keptIds = $current->reject(fn (User $assignee): bool => $actor->canSee($assignee))->modelKeys();
 
         foreach ($users as $user) {
             if (! $user->isActive() || Gate::forUser($user)->denies('view', $task)) {
@@ -48,10 +50,22 @@ class SyncTaskAssignees
             }
         }
 
-        $result = DB::transaction(fn (): array => $task->assignees()->sync([...$ids, ...$keptIds]));
+        [$attached, $detached] = DB::transaction(function () use ($actor, $task, $ids, $keptIds, $users, $current): array {
+            $result = $task->assignees()->sync([...$ids, ...$keptIds]);
 
-        $attached = array_values(array_map(intval(...), $result['attached']));
-        $detached = array_values(array_map(intval(...), $result['detached']));
+            $attached = array_values(array_map(intval(...), $result['attached']));
+            $detached = array_values(array_map(intval(...), $result['detached']));
+
+            foreach ($users->only($attached) as $assignee) {
+                $this->recordActivity->taskAssigned($actor, $task, $assignee);
+            }
+
+            foreach ($current->only($detached) as $assignee) {
+                $this->recordActivity->taskUnassigned($actor, $task, $assignee);
+            }
+
+            return [$attached, $detached];
+        });
 
         foreach ($attached as $userId) {
             TaskAssigned::dispatch($task, $users->get($userId), $actor);

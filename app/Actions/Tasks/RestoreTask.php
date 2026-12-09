@@ -2,13 +2,17 @@
 
 namespace App\Actions\Tasks;
 
+use App\Actions\Activity\RecordActivity;
 use App\Models\Task;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 class RestoreTask
 {
+    public function __construct(private RecordActivity $recordActivity) {}
+
     /**
      * Bring a trashed task back.
      *
@@ -18,6 +22,10 @@ class RestoreTask
     {
         Gate::forUser($actor)->authorize('restore', $task);
 
-        $task->restore();
+        DB::transaction(function () use ($actor, $task): void {
+            $task->restore();
+
+            $this->recordActivity->taskRestored($actor, $task);
+        });
     }
 }

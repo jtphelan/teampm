@@ -15,7 +15,7 @@ use Livewire\Component;
 
 /*
  * Forge-style breadcrumb switcher for the top bar: Project / Task list / Task, each a link plus a dropdown of its
- * siblings. Project sub-pages (Files, Notebooks) pass a section instead, shown as a plain link after the project; a
+ * siblings. Project sub-pages (Files, Notebooks, Activity) pass a section instead, shown as a plain link after the project; a
  * notebook page adds the notebook, with a dropdown of the other notebooks the viewer may read. Sibling lists always go through the visibleTo scopes and are capped; past a dozen the dropdown becomes a
  * searchable flux:command. Task items carry data-task-link, so the task panel opens them in place.
  *
@@ -36,7 +36,8 @@ new class extends Component
     public ?Task $task = null;
 
     /**
-     * The project sub-page shown after the project: 'files' or 'notebooks', or null on the project's task pages.
+     * The project sub-page shown after the project: 'files', 'notebooks' or 'activity', or null on the project's task
+     * pages.
      */
     #[Locked]
     public ?string $section = null;
@@ -63,6 +64,7 @@ new class extends Component
         return match ($this->section) {
             'files' => ['label' => __('Files'), 'href' => route('projects.files', $this->project)],
             'notebooks' => ['label' => __('Notebooks'), 'href' => route('projects.notebooks.index', $this->project)],
+            'activity' => ['label' => __('Activity'), 'href' => route('projects.activity', $this->project)],
             default => null,
         };
     }

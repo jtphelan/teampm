@@ -2,6 +2,7 @@
 
 namespace App\Actions\Tasks;
 
+use App\Actions\Activity\RecordActivity;
 use App\Actions\SanitizeHtml;
 use App\Actions\Tasks\Concerns\InteractsWithTaskFields;
 use App\Enums\TaskStatus;
@@ -30,7 +31,11 @@ class CreateTask
 {
     use InteractsWithTaskFields;
 
-    public function __construct(private SanitizeHtml $sanitizeHtml, private AssignableUsers $assignable) {}
+    public function __construct(
+        private SanitizeHtml $sanitizeHtml,
+        private AssignableUsers $assignable,
+        private RecordActivity $recordActivity,
+    ) {}
 
     /**
      * Create a task at the end of a list, with its assignees and tags. Input fields the actor may not set are ignored.
@@ -71,10 +76,16 @@ class CreateTask
         $assignees = $this->assignees($actor, $task, $assigneeIds);
         $tagIds = $this->creatableTagIds($actor, $tagIds);
 
-        DB::transaction(function () use ($task, $assignees, $tagIds): void {
+        DB::transaction(function () use ($actor, $task, $assignees, $tagIds): void {
             $task->save();
             $task->assignees()->attach($assignees->modelKeys());
             $task->tags()->attach($tagIds);
+
+            $this->recordActivity->taskCreated($actor, $task);
+
+            foreach ($assignees as $assignee) {
+                $this->recordActivity->taskAssigned($actor, $task, $assignee);
+            }
         });
 
         TaskCreated::dispatch($task, $actor);

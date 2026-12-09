@@ -2,7 +2,11 @@
 
 namespace Tests\Feature\Visibility;
 
+use App\Actions\Activity\RecordActivity;
 use App\Enums\AttachmentAudience;
+use App\Enums\TaskPriority;
+use App\Enums\TaskStatus;
+use App\Models\Activity;
 use App\Models\Attachment;
 use App\Models\Comment;
 use App\Models\Company;
@@ -51,6 +55,7 @@ class ScopeMatchesPolicyTest extends TestCase
             Attachment::class,
             Notebook::class,
             TimeEntry::class,
+            Activity::class,
         ];
 
         $cases = [];
@@ -107,7 +112,8 @@ class ScopeMatchesPolicyTest extends TestCase
     /**
      * Two companies; projects with and without the viewer as a member; lists and tasks hidden from each side;
      * a trashed task and trashed comment; comments on both sides and files for every audience on every task; project
-     * files and notebooks for every audience, and a trashed notebook.
+     * files and notebooks for every audience, and a trashed notebook; and the activity recorded for all of it, including
+     * moves into hidden lists, assignees of every type and time logged by each kind of user.
      *
      * @return array<string, User>
      */
@@ -148,21 +154,30 @@ class ScopeMatchesPolicyTest extends TestCase
             $this->populate($project, $admin);
         }
 
-        $sharedTask = $sharedProject->tasks()->firstOrFail();
-        TimeEntry::factory()->for($users['sub member'])->for($sharedTask)->create();
-        TimeEntry::factory()->for($users['sub, not a member'])->for($sharedTask)->create();
+        $record = app(RecordActivity::class);
+
+        foreach ($sharedProject->tasks()->withTrashed()->get() as $task) {
+            foreach ([$users['sub member'], $users['sub, not a member'], $admin] as $timeKeeper) {
+                $record->timeLogged(TimeEntry::factory()->for($timeKeeper)->for($task)->create(), $timeKeeper);
+            }
+        }
 
         return $users;
     }
 
     private function populate(Project $project, User $admin): void
     {
+        $record = app(RecordActivity::class);
+        $assignees = [$admin, User::factory()->client($project->company)->create(), User::factory()->subcontractor()->create()];
+
         foreach (AttachmentAudience::cases() as $audience) {
-            Attachment::factory()->projectFile($project)->recycle($admin)->forAudience($audience)->create();
-            Notebook::factory()->for($project)->recycle($admin)->forAudience($audience)->create();
+            $record->fileUploaded(Attachment::factory()->projectFile($project)->recycle($admin)->forAudience($audience)->create());
+            $record->notebookCreated($admin, Notebook::factory()->for($project)->recycle($admin)->forAudience($audience)->create());
         }
 
-        Notebook::factory()->for($project)->recycle($admin)->create()->delete();
+        $trashedNotebook = Notebook::factory()->for($project)->recycle($admin)->create();
+        $record->notebookUpdated($admin, $trashedNotebook);
+        $trashedNotebook->delete();
 
         $lists = [
             TaskList::factory()->for($project)->create(),
@@ -171,6 +186,12 @@ class ScopeMatchesPolicyTest extends TestCase
         ];
 
         foreach ($lists as $list) {
+            $record->taskListCreated($admin, $list);
+            $record->taskListChanged($admin, $list, [
+                'name' => ['from' => 'Old name', 'to' => $list->name],
+                'hidden_from_clients' => ['from' => false, 'to' => $list->hidden_from_clients],
+            ]);
+
             $tasks = [
                 $this->task($list, $admin)->create(),
                 $this->task($list, $admin)->hiddenFromClients()->create(),
@@ -181,16 +202,39 @@ class ScopeMatchesPolicyTest extends TestCase
             $tasks[] = $trashedTask;
 
             foreach ($tasks as $task) {
-                Comment::factory()->for($task)->recycle($admin)->clientSide()->create();
-                Comment::factory()->for($task)->recycle($admin)->subcontractorSide()->create();
-                Comment::factory()->for($task)->recycle($admin)->clientSide()->create()->delete();
+                $record->taskCreated($admin, $task);
+                $record->taskChanged($admin, $task, [
+                    'status' => ['from' => TaskStatus::NotStarted, 'to' => TaskStatus::InProgress],
+                    'priority' => ['from' => TaskPriority::Low, 'to' => TaskPriority::High],
+                    'client_description' => ['from' => null, 'to' => '<p>Client</p>'],
+                    'subcontractor_description' => ['from' => null, 'to' => '<p>Sub</p>'],
+                    'hidden_from_subcontractors' => ['from' => true, 'to' => false],
+                ]);
+                $record->taskTagsChanged($admin, $task, [1], []);
+
+                foreach ($lists as $toList) {
+                    $record->taskChanged($admin, $task, ['task_list_id' => ['from' => $list->id, 'to' => $toList->id]]);
+                }
+
+                foreach ($assignees as $assignee) {
+                    $record->taskAssigned($admin, $task, $assignee);
+                    $record->taskUnassigned($admin, $task, $assignee);
+                }
+
+                $record->commentPosted(Comment::factory()->for($task)->recycle($admin)->clientSide()->create(), $task);
+                $record->commentPosted(Comment::factory()->for($task)->recycle($admin)->subcontractorSide()->create(), $task);
+
+                $trashedComment = Comment::factory()->for($task)->recycle($admin)->clientSide()->create();
+                $record->commentPosted($trashedComment, $task);
+                $trashedComment->delete();
 
                 foreach (AttachmentAudience::cases() as $audience) {
-                    Attachment::factory()->for($task)->recycle($admin)->forAudience($audience)->create();
+                    $record->fileUploaded(Attachment::factory()->for($task)->recycle($admin)->forAudience($audience)->create());
                 }
             }
 
             $trashedTask->delete();
+            $record->taskDeleted($admin, $trashedTask);
         }
     }
 

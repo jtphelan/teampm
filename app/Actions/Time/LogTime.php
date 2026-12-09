@@ -2,18 +2,22 @@
 
 namespace App\Actions\Time;
 
+use App\Actions\Activity\RecordActivity;
 use App\Actions\Time\Concerns\ValidatesTimeEntries;
 use App\Models\Task;
 use App\Models\TimeEntry;
 use App\Models\User;
 use Carbon\CarbonInterface;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
 class LogTime
 {
     use ValidatesTimeEntries;
+
+    public function __construct(private RecordActivity $recordActivity) {}
 
     /**
      * Record time spent on a task without a timer: 1 to 1,440 minutes on a day that is not in the future in the
@@ -35,7 +39,12 @@ class LogTime
             'project_id' => $task->project_id,
         ]);
         $entry->user()->associate($user);
-        $entry->save();
+
+        DB::transaction(function () use ($entry, $user): void {
+            $entry->save();
+
+            $this->recordActivity->timeLogged($entry, $user);
+        });
 
         return $entry;
     }

@@ -2,10 +2,12 @@
 
 namespace Database\Seeders;
 
+use App\Actions\Activity\RecordActivity;
 use App\Enums\Side;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Enums\UserType;
+use App\Models\Activity;
 use App\Models\Comment;
 use App\Models\Company;
 use App\Models\Project;
@@ -186,6 +188,64 @@ class DatabaseSeeder extends Seeder
 
         $this->timeEntries($sub, [$wireframes, $staging, $brief]);
         $this->timeEntries($sub2, [$launchCopy]);
+
+        $this->activity([$website, $campaign], $admin);
+
+        $record = app(RecordActivity::class);
+        $this->dated($record->taskChanged(...), now()->subDays(6), $admin, $kickoff, ['status' => ['from' => TaskStatus::QualityAssurance, 'to' => TaskStatus::Completed]]);
+        $this->dated($record->taskChanged(...), now()->subDays(3), $sub, $wireframes, ['status' => ['from' => TaskStatus::NotStarted, 'to' => TaskStatus::InProgress]]);
+        $this->dated($record->taskChanged(...), now()->subDays(2)->addHours(2), $client, $wireframes, ['priority' => ['from' => TaskPriority::Medium, 'to' => TaskPriority::High]]);
+        $this->dated($record->taskChanged(...), now()->subHours(6), $sub, $staging, ['status' => ['from' => TaskStatus::NotStarted, 'to' => TaskStatus::InProgress]]);
+        $this->dated($record->taskChanged(...), now()->subHours(4), $admin, $launchCopy, ['status' => ['from' => TaskStatus::InProgress, 'to' => TaskStatus::QualityAssurance]]);
+    }
+
+    /**
+     * Record the demo data's history through RecordActivity (which decides who may see each activity): the lists and
+     * tasks two weeks ago, with their assignees, then every comment and time entry when it happened.
+     *
+     * @param  list<Project>  $projects
+     */
+    private function activity(array $projects, User $admin): void
+    {
+        $record = app(RecordActivity::class);
+        $start = now()->subDays(14);
+
+        foreach ($projects as $project) {
+            foreach ($project->taskLists()->orderBy('position')->get() as $list) {
+                $this->dated($record->taskListCreated(...), $start, $admin, $list);
+            }
+
+            foreach ($project->tasks()->with(['creator', 'assignees', 'comments.author', 'timeEntries.user'])->orderBy('id')->get() as $index => $task) {
+                $createdAt = $start->addHours($index + 1);
+                $this->dated($record->taskCreated(...), $createdAt, $task->creator, $task);
+
+                foreach ($task->assignees as $assignee) {
+                    $this->dated($record->taskAssigned(...), $createdAt->addMinutes(5), $admin, $task, $assignee);
+                }
+
+                foreach ($task->comments as $comment) {
+                    $this->dated($record->commentPosted(...), $comment->created_at, $comment, $task);
+                }
+
+                foreach ($task->timeEntries as $entry) {
+                    $this->dated($record->timeLogged(...), $entry->spent_on->setTime(17, 0)->min(now()), $entry, $entry->user);
+                }
+            }
+        }
+    }
+
+    /**
+     * Record an activity and date it.
+     *
+     * @param  callable  $recorder  a RecordActivity method
+     */
+    private function dated(callable $recorder, CarbonInterface $at, mixed ...$arguments): void
+    {
+        $before = Activity::query()->max('id') ?? 0;
+
+        $recorder(...$arguments);
+
+        Activity::query()->where('id', '>', $before)->update(['created_at' => $at]);
     }
 
     /**

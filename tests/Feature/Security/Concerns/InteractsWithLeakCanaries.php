@@ -2,8 +2,11 @@
 
 namespace Tests\Feature\Security\Concerns;
 
+use App\Actions\Activity\RecordActivity;
 use App\Enums\AttachmentAudience;
 use App\Enums\Side;
+use App\Enums\TaskPriority;
+use App\Enums\TaskStatus;
 use App\Models\Attachment;
 use App\Models\Comment;
 use App\Models\Company;
@@ -40,8 +43,8 @@ trait InteractsWithLeakCanaries
      * Seed one realistic project with both sides filled in, and plant the canaries of LeakCanaryProject in it: both
      * descriptions, comments and files on each side, project files and notebooks for each audience, transfers both
      * ways, tasks and lists hidden from each side, a trashed task, a deleted comment, time and timers of two
-     * subcontractors, notifications for hidden comments, and a project of another company. Freezes time and fakes the
-     * attachments disk.
+     * subcontractors, notifications for hidden comments, a project of another company, and the activity recorded for
+     * all of it (seedLeakCanaryActivity). Freezes time and fakes the attachments disk.
      */
     protected function seedLeakCanaryProject(): LeakCanaryProject
     {
@@ -210,15 +213,13 @@ trait InteractsWithLeakCanaries
 
         $notebooks['TRASHED-NOTEBOOK-SECRET']->delete();
 
-        TimeEntry::factory()->for($subcontractor)->for($sharedTask)->create(['minutes' => 827, 'description' => 'SUBSECRET-ENTRY: slider build']);
-        TimeEntry::factory()->for($subcontractor)->for($taskHiddenFromSubcontractors)->create(['minutes' => 95, 'description' => 'SUBSECRET-ENTRY-ON-HIDDEN-TASK']);
+        $subcontractorEntry = TimeEntry::factory()->for($subcontractor)->for($sharedTask)->create(['minutes' => 827, 'description' => 'SUBSECRET-ENTRY: slider build']);
+        $entryOnHiddenTask = TimeEntry::factory()->for($subcontractor)->for($taskHiddenFromSubcontractors)->create(['minutes' => 95, 'description' => 'SUBSECRET-ENTRY-ON-HIDDEN-TASK']);
         $otherSubcontractorEntry = TimeEntry::factory()->for($otherSubcontractor)->for($sharedTask)->create(['minutes' => 1003, 'description' => 'SUB2-ENTRY-SECRET']);
         Timer::factory()->for($subcontractor)->for($taskHiddenFromSubcontractors)->create(['description' => 'SUBSECRET-TIMER']);
         Timer::factory()->for($otherSubcontractor)->for($sharedTask)->create(['description' => 'SUB2-TIMER-SECRET']);
 
-        $trashedTask->delete();
-
-        return new LeakCanaryProject(
+        $fixture = new LeakCanaryProject(
             project: $project,
             foreignProject: $foreignProject,
             admin: $admin,
@@ -245,6 +246,104 @@ trait InteractsWithLeakCanaries
             otherSubcontractorEntry: $otherSubcontractorEntry,
             notebooks: $notebooks,
         );
+
+        $this->seedLeakCanaryActivity($fixture, [$subcontractorEntry, $entryOnHiddenTask, $otherSubcontractorEntry]);
+
+        $trashedTask->delete();
+        app(RecordActivity::class)->taskDeleted($admin, $trashedTask);
+
+        return $fixture;
+    }
+
+    /**
+     * Record activity for everything in the fixture, by the people on each side: every list, task, comment, file,
+     * notebook and time entry; both descriptions and hidden flags; status and priority changes by the client and the
+     * subcontractors; assignees of every type; tags added and removed (including tags only on hidden tasks); and tasks
+     * moved into the lists hidden from each side and back.
+     *
+     * @param  list<TimeEntry>  $timeEntries
+     */
+    private function seedLeakCanaryActivity(LeakCanaryProject $fixture, array $timeEntries): void
+    {
+        $record = app(RecordActivity::class);
+        $admin = $fixture->admin;
+        $lists = [$fixture->sharedList, $fixture->listHiddenFromClients, $fixture->listHiddenFromSubcontractors, $fixture->foreignList];
+
+        foreach ($lists as $list) {
+            $record->taskListCreated($admin, $list);
+        }
+
+        $record->taskListChanged($admin, $fixture->listHiddenFromClients, ['name' => ['from' => 'Prep', 'to' => 'SUBSECRET-HIDDEN-LIST'], 'hidden_from_clients' => ['from' => false, 'to' => true]]);
+        $record->taskListChanged($admin, $fixture->listHiddenFromSubcontractors, ['name' => ['from' => 'Legal', 'to' => 'CLIENTSECRET-HIDDEN-LIST'], 'hidden_from_subcontractors' => ['from' => false, 'to' => true]]);
+
+        $tasks = [
+            [$fixture->sharedTask, $admin],
+            [$fixture->completedTask, $admin],
+            [$fixture->taskHiddenFromClients, $fixture->subcontractor],
+            [$fixture->taskHiddenFromSubcontractors, $fixture->client],
+            [$fixture->trashedTask, $admin],
+            [$fixture->taskInListHiddenFromClients, $admin],
+            [$fixture->taskInListHiddenFromSubcontractors, $admin],
+            [$fixture->foreignTask, $admin],
+        ];
+
+        foreach ($tasks as [$task, $creator]) {
+            $record->taskCreated($creator, $task);
+            $record->taskChanged($admin, $task, [
+                'title' => ['from' => 'Draft', 'to' => $task->title],
+                'client_description' => ['from' => null, 'to' => $task->client_description],
+                'subcontractor_description' => ['from' => null, 'to' => $task->subcontractor_description],
+                'due_on' => ['from' => null, 'to' => Carbon::parse('2026-12-01')],
+                'estimated_minutes' => ['from' => null, 'to' => 120],
+                'hidden_from_clients' => ['from' => false, 'to' => $task->hidden_from_clients],
+                'hidden_from_subcontractors' => ['from' => false, 'to' => $task->hidden_from_subcontractors],
+            ]);
+            $record->taskChanged($admin, $task, ['status' => ['from' => TaskStatus::QualityAssurance, 'to' => TaskStatus::Completed]]);
+            $record->taskAssigned($admin, $task, $admin);
+        }
+
+        $record->taskChanged($fixture->subcontractor, $fixture->sharedTask, ['status' => ['from' => TaskStatus::Completed, 'to' => TaskStatus::InProgress]]);
+        $record->taskChanged($fixture->otherSubcontractor, $fixture->sharedTask, ['status' => ['from' => TaskStatus::InProgress, 'to' => TaskStatus::QualityAssurance]]);
+        $record->taskChanged($fixture->client, $fixture->sharedTask, ['priority' => ['from' => TaskPriority::Low, 'to' => TaskPriority::High]]);
+
+        foreach ([$fixture->client, $fixture->subcontractor, $fixture->otherSubcontractor] as $assignee) {
+            $record->taskAssigned($admin, $fixture->sharedTask, $assignee);
+            $record->taskUnassigned($admin, $fixture->sharedTask, $assignee);
+            $record->taskAssigned($admin, $fixture->sharedTask, $assignee);
+        }
+
+        $record->taskAssigned($admin, $fixture->completedTask, $fixture->subcontractor);
+        $record->taskAssigned($admin, $fixture->taskHiddenFromClients, $fixture->subcontractor);
+        $record->taskAssigned($admin, $fixture->taskHiddenFromSubcontractors, $fixture->client);
+
+        $record->taskTagsChanged($admin, $fixture->sharedTask, [$fixture->sharedTag->id], [$fixture->subcontractorTag->id, $fixture->clientTag->id]);
+        $record->taskTagsChanged($admin, $fixture->taskHiddenFromClients, [$fixture->subcontractorTag->id], []);
+        $record->taskTagsChanged($admin, $fixture->taskHiddenFromSubcontractors, [$fixture->clientTag->id], []);
+
+        foreach ([[$fixture->sharedTask, $fixture->listHiddenFromClients], [$fixture->completedTask, $fixture->listHiddenFromSubcontractors]] as [$task, $hiddenList]) {
+            $record->taskChanged($admin, $task, ['task_list_id' => ['from' => $fixture->sharedList->id, 'to' => $hiddenList->id]]);
+            $record->taskChanged($admin, $task, ['task_list_id' => ['from' => $hiddenList->id, 'to' => $fixture->sharedList->id]]);
+        }
+
+        foreach ($fixture->comments as $comment) {
+            $record->commentPosted($comment, Task::withTrashed()->findOrFail($comment->task_id));
+        }
+
+        foreach ($fixture->attachments as $attachment) {
+            $record->fileUploaded($attachment);
+        }
+
+        foreach ($fixture->notebooks as $notebook) {
+            $record->notebookCreated($admin, $notebook);
+            $record->notebookUpdated($admin, $notebook);
+        }
+
+        foreach ($timeEntries as $entry) {
+            $record->timeLogged($entry, User::query()->findOrFail($entry->user_id));
+        }
+
+        $adminEntry = TimeEntry::factory()->for($admin)->for($fixture->completedTask)->create(['minutes' => 61]);
+        $record->timeLogged($adminEntry, $admin);
     }
 
     /**

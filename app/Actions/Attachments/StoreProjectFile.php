@@ -2,6 +2,7 @@
 
 namespace App\Actions\Attachments;
 
+use App\Actions\Activity\RecordActivity;
 use App\Actions\Attachments\Concerns\DescribesStoredFiles;
 use App\Enums\AttachmentAudience;
 use App\Models\Attachment;
@@ -25,7 +26,7 @@ class StoreProjectFile
      */
     public const int MAX_FOLDER_LENGTH = 100;
 
-    public function __construct(private Filesystems $filesystems) {}
+    public function __construct(private Filesystems $filesystems, private RecordActivity $recordActivity) {}
 
     /**
      * Store a project file (one that belongs to the project, not a task) for the given audience, optionally in a
@@ -77,7 +78,11 @@ class StoreProjectFile
         DB::afterRollBack(fn () => $disk->delete($path));
 
         try {
-            $attachment->save();
+            DB::transaction(function () use ($attachment): void {
+                $attachment->save();
+
+                $this->recordActivity->fileUploaded($attachment);
+            });
         } catch (Throwable $exception) {
             $disk->delete($path);
 

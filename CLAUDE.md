@@ -32,6 +32,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
   - Comments have one side. Attachments have an `audience`: Client, Subcontractor or Both. Project files (and notebooks) may also be Admins only.
 - **Company**: a client company. Client users belong to one, and every project belongs to one. A subcontractor may also belong to one (the firm they work through); it's shown to admins only and grants no access.
 - **Hidden flags**: `hidden_from_clients` and `hidden_from_subcontractors`, on tasks and on task lists.
+- **Activity**: one thing that happened in a project (task created, status changed, comment posted, file uploaded, time logged, …), recorded by `RecordActivity`. It stores ids and scalar values only, never titles, names or text, and has an `audience` (`AttachmentAudience`, including Admins only). The project Activity page (`projects/{project}/activity`) and the flyout's History section list them.
 - **Comment transfer**: an admin-only action that copies a comment into the other side's composer for editing before posting. It sets `comments.transferred_from_id`.
 - **Public submission**: a task sent through a project's public form (`/submit/{slug}`) or API (`POST /api/v1/submissions`, project key) by someone not signed in. Allowed senders are the project's client members and addresses on its approved domains. An unverified address confirms by email first (`task_submissions`), which creates a passwordless, verified client account that joins the project. The task is created through `CreateTask` as that client. The pages and API are never indexed or linked publicly.
 
@@ -46,6 +47,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Project files (`projects/{project}/files`) | all, including Admins only; upload and delete | audience Client or Both | audience Subcontractor or Both |
 | Notebooks (`projects/{project}/notebooks`) | all, including Admins only; create, edit and delete | read, audience Client or Both | read, audience Subcontractor or Both |
 | Unified comment feed | yes | no | no |
+| Activity feed and task history | all, including Admins only entries (hidden flags, deleted tasks) | shared task changes plus client-side entries | shared task changes plus sub-side entries; own time only |
 | Status, priority, due date, tags, estimate | yes | yes | yes |
 | Logged time | all | **never** | own entries and own totals only |
 | Assignees shown | all | admins and clients | admins and subs |
@@ -68,7 +70,7 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 
 **Enforce visibility in one place.** Never re-implement visibility in a component or view.
 - `User`: `isAdmin()`, `isActive()`, `visibleSides()`, `canSee(User $other)`.
-- `visibleTo(User)` scopes on `Project`, `TaskList`, `Task`, `Comment`, `Attachment` and `Notebook`.
+- `visibleTo(User)` scopes on `Project`, `TaskList`, `Task`, `Comment`, `Attachment`, `Notebook`, `TimeEntry` and `Activity`. `Activity::visibleTo` requires the activity's audience and every record it points at to be visible through that record's own scope.
 - Policies in `app/Policies`. There is no admin `Gate::before`; every ability is explicit.
 - `TaskPolicy::updateField()` is the only allowlist of which task fields each user type may change; `assign` and `manageTags` delegate to it.
 - `SyncTaskAssignees` only replaces the assignees the actor can see: the other side's assignees stay, and any id the actor can't see is rejected with the same generic error.
@@ -81,6 +83,7 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 - `PostComment` (it handles transfers too), `StoreAttachment`, `CopyAttachment`
 - `StartTimer`, `StopTimer`, `LogTime`
 - `NotifiableUsers`
+- `RecordActivity` (the one place that decides each activity's audience; actions call it inside their transaction) and `ActivityFeed` (the viewer's feed)
 - The UI, email and webhook code all call the same actions.
 
 **Livewire leak rules:**

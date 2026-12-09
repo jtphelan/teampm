@@ -2,12 +2,14 @@
 
 namespace App\Actions\TaskLists;
 
+use App\Actions\Activity\RecordActivity;
 use App\Actions\TaskLists\Concerns\InteractsWithTaskListFields;
 use App\Models\Project;
 use App\Models\TaskList;
 use App\Models\User;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
@@ -15,6 +17,8 @@ use Illuminate\Validation\ValidationException;
 class CreateTaskList
 {
     use InteractsWithTaskListFields;
+
+    public function __construct(private RecordActivity $recordActivity) {}
 
     /**
      * Create a task list after the project's last list. Fields other than the name, description and hidden flags
@@ -45,7 +49,12 @@ class CreateTaskList
         $list = new TaskList;
         $list->fill([...$attributes, 'position' => $this->nextPosition($project)]);
         $list->project()->associate($project);
-        $list->save();
+
+        DB::transaction(function () use ($actor, $list): void {
+            $list->save();
+
+            $this->recordActivity->taskListCreated($actor, $list);
+        });
 
         return $list;
     }

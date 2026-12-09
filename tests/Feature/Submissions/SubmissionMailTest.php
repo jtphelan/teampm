@@ -126,4 +126,18 @@ class SubmissionMailTest extends TestCase
         $this->assertSame(CommentSource::Email, $reply->source);
         $this->assertSame($task->id, $reply->task_id);
     }
+
+    public function test_a_requester_who_signed_up_with_a_plus_address_can_answer_from_their_mailbox(): void
+    {
+        $project = $this->acceptingProject(['examplecompany.com']);
+        $this->submissionWithToken($project, 'pending-token', attributes: ['email' => 'jamie+requests@examplecompany.com']);
+        $task = app(ConfirmSubmission::class)->handle('pending-token');
+        $requester = User::query()->where('email', 'jamie+requests@examplecompany.com')->sole();
+
+        $this->processInbound($this->replyPayload($requester, $task, Side::Client, from: 'jamie@examplecompany.com'));
+
+        $reply = Comment::query()->where('author_id', $requester->id)->sole();
+        $this->assertSame(CommentSource::Email, $reply->source);
+        $this->assertSame($task->id, $reply->task_id);
+    }
 }

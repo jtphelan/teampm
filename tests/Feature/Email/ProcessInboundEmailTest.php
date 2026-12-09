@@ -198,6 +198,64 @@ class ProcessInboundEmailTest extends TestCase
         );
     }
 
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function sameMailboxSenders(): array
+    {
+        return [
+            'plus-address account, reply from the mailbox' => ['alex+requests@example.com', 'alex@example.com'],
+            'plain account, reply from a plus address' => ['alex@example.com', 'Alex+Work@Example.com'],
+            'two tags on one mailbox' => ['alex+98@example.com', 'alex+99@example.com'],
+        ];
+    }
+
+    #[DataProvider('sameMailboxSenders')]
+    public function test_a_reply_from_the_same_mailbox_with_or_without_a_plus_tag_is_posted(string $accountEmail, string $from): void
+    {
+        Storage::fake('local');
+        Notification::fake();
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $client = $this->userOfType(UserType::Client, $project);
+        $client->forceFill(['email' => $accountEmail])->save();
+
+        $inboundEmail = $this->processInbound($this->replyPayload($client, $task, Side::Client, from: $from));
+
+        $this->assertSame(InboundEmailStatus::Processed, $inboundEmail->status);
+        $this->assertSame($client->id, Comment::query()->sole()->author_id);
+        Notification::assertNotSentTo($client, InboundRejectedNotification::class);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function otherMailboxSenders(): array
+    {
+        return [
+            'another person on the domain' => ['alex+requests@example.com', 'alexa@example.com'],
+            'the same name on another domain' => ['alex+requests@example.com', 'alex@example.org'],
+            'a tag on another mailbox' => ['alex@example.com', 'sam+alex@example.com'],
+        ];
+    }
+
+    #[DataProvider('otherMailboxSenders')]
+    public function test_a_reply_from_another_mailbox_is_still_rejected(string $accountEmail, string $from): void
+    {
+        Storage::fake('local');
+        Notification::fake();
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $client = $this->userOfType(UserType::Client, $project);
+        $client->forceFill(['email' => $accountEmail])->save();
+
+        $inboundEmail = $this->processInbound($this->replyPayload($client, $task, Side::Client, from: $from));
+
+        $this->assertSame(InboundEmailStatus::Rejected, $inboundEmail->status);
+        $this->assertSame(ProcessInboundEmail::REASON_SENDER_MISMATCH, $inboundEmail->rejection_reason);
+        $this->assertDatabaseCount('comments', 0);
+    }
+
     public function test_rejection_notices_are_sent_at_most_once_an_hour_per_user(): void
     {
         Storage::fake('local');

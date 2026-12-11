@@ -4,6 +4,9 @@
             <flux:navlist.item :href="route('profile.edit')" wire:navigate>{{ __('Profile') }}</flux:navlist.item>
             <flux:navlist.item :href="route('security.edit')" wire:navigate>{{ __('Security') }}</flux:navlist.item>
             <flux:navlist.item :href="route('appearance.edit')" wire:navigate>{{ __('Appearance') }}</flux:navlist.item>
+            @if (auth()->user()?->isAdmin())
+                <flux:navlist.item :href="route('connected-apps.edit')" wire:navigate>{{ __('Connected apps') }}</flux:navlist.item>
+            @endif
         </flux:navlist>
     </div>
 

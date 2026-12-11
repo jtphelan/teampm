@@ -8,6 +8,7 @@ use App\Actions\Tasks\CreateTask;
 use App\Actions\Tasks\DeleteTask;
 use App\Actions\Tasks\UpdateTask;
 use App\Actions\Time\LogTime;
+use App\Actions\Time\UserTime;
 use App\Enums\ActivityType;
 use App\Enums\AttachmentAudience;
 use App\Enums\Side;
@@ -225,8 +226,8 @@ class ProjectActivityPageTest extends TestCase
         app(StoreAttachment::class)->handle($this->client, $this->task, AttachmentAudience::Client, ['name' => 'CLIENT-FILE.txt', 'contents' => 'brief']);
         app(StoreAttachment::class)->handle($this->subcontractor, $this->task, AttachmentAudience::Subcontractor, ['name' => 'SUB-FILE.txt', 'contents' => 'notes']);
 
-        app(LogTime::class)->handle($this->subcontractor, $this->task, now()->toDateString(), 90, null, true);
-        app(LogTime::class)->handle($this->admin, $this->task, now()->toDateString(), 45, null, true);
+        app(LogTime::class)->handle($this->subcontractor, $this->task, UserTime::today($this->subcontractor), 90, null, true);
+        app(LogTime::class)->handle($this->admin, $this->task, UserTime::today($this->admin), 45, null, true);
 
         $this->assertSame(1, Activity::query()->where('type', ActivityType::TaskVisibilityChanged)->count());
     }

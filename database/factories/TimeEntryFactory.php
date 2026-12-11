@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Actions\Time\UserTime;
 use App\Models\Task;
 use App\Models\TimeEntry;
 use App\Models\User;
@@ -23,7 +24,7 @@ class TimeEntryFactory extends Factory
             'user_id' => User::factory()->subcontractor(),
             'task_id' => Task::factory(),
             'project_id' => fn (array $attributes) => Task::withTrashed()->whereKey($attributes['task_id'])->value('project_id'),
-            'spent_on' => now()->toDateString(),
+            'spent_on' => fn (array $attributes) => UserTime::today(User::query()->whereKey($attributes['user_id'])->firstOrFail()),
             'minutes' => fake()->numberBetween(15, 240),
             'started_at' => null,
             'ended_at' => null,

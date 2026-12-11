@@ -20,6 +20,7 @@ use App\Actions\Tasks\SyncTaskTags;
 use App\Actions\Tasks\UpdateTask;
 use App\Actions\Time\DeleteTimeEntry;
 use App\Actions\Time\LogTime;
+use App\Actions\Time\UserTime;
 use App\Enums\ActivityType;
 use App\Enums\AttachmentAudience;
 use App\Enums\Side;
@@ -195,7 +196,7 @@ class ActionsRecordActivityTest extends TestCase
         $task = $this->taskIn($project);
         $sub = $this->userOfType(UserType::Subcontractor, $project);
 
-        $entry = app(LogTime::class)->handle($sub, $task, now()->toDateString(), 30, null, true);
+        $entry = app(LogTime::class)->handle($sub, $task, UserTime::today($sub), 30, null, true);
 
         Timer::factory()->for($sub)->for($task)->create(['started_at' => now()->subDay()]);
         $this->artisan('time:stop-stale-timers')->assertSuccessful();

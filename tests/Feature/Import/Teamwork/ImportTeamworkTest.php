@@ -245,6 +245,8 @@ class ImportTeamworkTest extends TestCase
         $this->assertStringContainsString('<strong>Team</strong>', $message->body, 'Clients never learn a subcontractor’s name.');
         $this->assertStringNotContainsString('Sam Sub', $message->body);
 
+        $this->assertSame('Sam Sub', Notebook::query()->with('author')->where('title', 'Deploy steps')->sole()->author->name);
+
         $links = Notebook::query()->where('title', 'Links')->sole();
         $this->assertSame(AttachmentAudience::Subcontractor, $links->audience);
         $this->assertStringContainsString('href="https://docs.example.test/brief"', $links->body);
@@ -278,6 +280,20 @@ class ImportTeamworkTest extends TestCase
         $this->import();
         $this->assertSame($before['comments'] + 1, Comment::query()->count());
         $this->assertSame($before['tasks'], Task::query()->count());
+    }
+
+    public function test_former_people_can_have_their_own_account_that_cannot_sign_in(): void
+    {
+        $this->map['people'][4]['action'] = 'deactivated';
+
+        $this->import();
+
+        $olga = $this->userNamed('Olga Former');
+        $this->assertFalse($olga->isActive());
+        $this->assertSame('Research', $olga->timeEntries()->sole()->description, 'Their name is on the entry already.');
+        $this->assertSame(['Pushed it'], Comment::query()->where('author_id', $olga->id)->pluck('body_text')->all());
+        $this->assertFalse(Project::query()->sole()->members()->whereKey($olga->id)->exists());
+        $this->assertFalse($this->task('Build the header')->assignees()->whereKey($olga->id)->exists());
     }
 
     public function test_nobody_is_told_and_nobody_can_sign_in_with_a_known_password(): void
@@ -334,6 +350,8 @@ class ImportTeamworkTest extends TestCase
         $this->import();
 
         $task = $this->task('Homepage copy');
+        $this->assertSame('Shared tasks', TaskList::query()->orderBy('position')->firstOrFail()->name);
+        $this->assertSame('Shared tasks', $task->taskList->name);
         $this->assertSame(0, Task::query()->where('title', 'Build the header')->count());
         $this->assertStringContainsString('Client words', (string) $task->client_description);
         $this->assertStringContainsString('new', (string) $task->subcontractor_description);
@@ -517,7 +535,7 @@ class ImportTeamworkTest extends TestCase
     {
         $project = fn (int $id, string $name): array => ['id' => $id, 'name' => $name, 'description' => '', 'createdAt' => '2024-03-01T10:00:00Z', 'updatedAt' => '2024-06-01T10:00:00Z'];
         $list = fn (int $id, int $projectId, string $name): array => ['id' => $id, 'projectId' => $projectId, 'name' => $name, 'description' => '', 'displayOrder' => 1, 'isPrivate' => false, 'createdAt' => '2024-03-01T10:00:00Z', 'updatedAt' => null];
-        $notebook = fn (int $id, string $name, bool $isPrivate): array => ['id' => $id, 'projectId' => 20, 'name' => $name, 'contents' => "<p>{$name} text</p>", 'isPrivate' => $isPrivate, 'secureContent' => false, 'deleted' => false, 'createdBy' => ['id' => self::SAM], 'createdAt' => '2024-03-01T10:00:00Z', 'updatedAt' => '2024-03-01T10:00:00Z'];
+        $notebook = fn (int $id, string $name, bool $isPrivate): array => ['id' => $id, 'projectId' => 20, 'name' => $name, 'contents' => "<p>{$name} text</p>", 'isPrivate' => $isPrivate, 'secureContent' => false, 'deleted' => false, 'createdBy' => self::SAM, 'createdByUserID' => self::SAM, 'createdAt' => '2024-03-01T10:00:00Z', 'updatedAt' => '2024-03-01T10:00:00Z'];
 
         foreach ([
             'people' => array_map(fn (int $id): array => ['id' => $id, 'siteOwner' => $id === self::AVERY, 'timezone' => 'America/Chicago', 'createdAt' => '2024-03-01T10:00:00Z'], range(1, 6)),

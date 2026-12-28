@@ -65,7 +65,7 @@ class ImportTeamworkNotebooks
                 'body' => $this->convert->html($row['contents']).$this->discussion($comments->map(fn (array $comment): array => [
                     'personId' => $comment['postedByUserId'], 'at' => $comment['postedDateTime'], 'html' => $comment['htmlBody'] ?: $comment['body'],
                 ])->all(), $people, $readers),
-                'authorId' => $row['createdBy']['id'] ?? null,
+                'authorId' => $row['createdByUserID'],
                 'createdAt' => $row['createdAt'] ?? $row['dateCreated'],
                 'updatedAt' => $row['updatedAt'] ?? $row['dateUpdated'],
             ]);

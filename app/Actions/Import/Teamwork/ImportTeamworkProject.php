@@ -57,6 +57,8 @@ class ImportTeamworkProject
         $rules = $map->statusRules();
         $inPairs = array_flip([...array_keys($pairs), ...array_values($pairs)]);
 
+        $this->pairs($project, $target, $pairs, $people, $rules, $tagIds);
+
         foreach ($this->lists($target['sources']) as [$row, $audience]) {
             $list = $this->taskList($project, $row, $audience);
 
@@ -66,8 +68,6 @@ class ImportTeamworkProject
                 }
             }
         }
-
-        $this->pairs($project, $target, $pairs, $people, $rules, $tagIds);
 
         foreach ($target['sources'] as $source) {
             $this->time($project, $source['teamwork_id'], $people);
@@ -246,7 +246,8 @@ class ImportTeamworkProject
     }
 
     /**
-     * Combine the client and subcontractor tasks the user paired, in a list both sides see.
+     * Combine the client and subcontractor tasks the user paired, in a list both sides see. It is made first, so it
+     * comes first.
      *
      * @param  array{name: string, company: string, archived: bool, sources: list<array{teamwork_id: int, audience: AttachmentAudience}>}  $target
      * @param  array<int, int>  $pairs  client task ids by subcontractor task id

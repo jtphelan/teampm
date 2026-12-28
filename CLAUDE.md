@@ -17,10 +17,10 @@ The full build plan lives in the approved plan. The rules below are the parts ev
   - Clients and subcontractors see only projects they're members of (`project_user`).
 - **Side** (`App\Enums\Side`): `Client` (code `c`) or `Subcontractor` (code `s`).
   - Admins have both sides, clients have `Client`, subcontractors have `Subcontractor`.
-  - Comments have one side. Attachments have an `audience`: Client, Subcontractor or Both.
+  - Comments have one side. Attachments have an `audience`: Client, Subcontractor, Both or Admins only.
 - **Company**: a client company. Client users belong to one, and every project belongs to one.
 - **Hidden flags**: `hidden_from_clients` and `hidden_from_subcontractors`, on tasks and on task lists.
-- **Comment transfer**: an admin-only action that copies a comment into the other side's composer for editing before posting. It sets `comments.transferred_from_id`.
+- **Comment transfer**: an admin-only action that copies a comment, without its @mentions, into the other side's composer for editing before posting. It sets `comments.transferred_from_id`.
 - **Public submission**: a task sent through a project's public form (`/submit/{slug}`) or API (`POST /api/v1/submissions`, project key) by someone not signed in. Allowed senders are the project's client members and addresses on its approved domains. An unverified address confirms by email first (`task_submissions`), which creates a passwordless, verified client account that joins the project. The task is created through `CreateTask` as that client. The pages and API are never indexed or linked publicly.
 
 ## Visibility and permission matrix (non-negotiable)
@@ -31,6 +31,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Tasks and lists | all | all in project, unless `hidden_from_clients` | all in project, unless `hidden_from_subcontractors` |
 | Client description, comments, files | yes | yes | **never** |
 | Sub description, comments, files | yes | **never** | yes |
+| Admins only files (task files) | yes | **never** | **never** |
 | Unified comment feed | yes | no | no |
 | Status, priority, due date, tags, estimate | yes | yes | yes |
 | Logged time | all | **never** | own entries and own totals only |
@@ -44,7 +45,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Edit or delete own comments | yes | yes | yes |
 | Transfer a comment to the other side | yes | no | no |
 | Track and log time | yes | no | yes |
-| Time reports | all | no | no (own entries on /time) |
+| Time reports | all | no | no (own entries on /time, with a CSV export of them) |
 | Manage companies, people, tags, invitations | yes | no | no |
 | Public request settings (form, domains, API key) | yes | no | no |
 

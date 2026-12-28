@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+use App\Models\Task;
 use App\Models\User;
 
 enum AttachmentAudience: string
@@ -10,12 +11,18 @@ enum AttachmentAudience: string
     case Subcontractor = 'subcontractor';
     case Both = 'both';
 
+    /**
+     * Visible to admins and nobody else.
+     */
+    case AdminsOnly = 'admins';
+
     public function label(): string
     {
         return match ($this) {
             self::Client => 'Client',
             self::Subcontractor => 'Subcontractor',
             self::Both => 'Both sides',
+            self::AdminsOnly => 'Admins only',
         };
     }
 
@@ -28,6 +35,7 @@ enum AttachmentAudience: string
             self::Both => true,
             self::Client => $side === Side::Client,
             self::Subcontractor => $side === Side::Subcontractor,
+            self::AdminsOnly => false,
         };
     }
 
@@ -43,12 +51,34 @@ enum AttachmentAudience: string
     }
 
     /**
-     * The audiences whose files the given user may see.
+     * The audience that fits who can see the task, its list's hidden flags included: the one side that sees it, or
+     * Admins only when neither does. Null when both sides see it, because then the uploader has to choose.
+     */
+    public static function suggestedFor(Task $task): ?self
+    {
+        $list = $task->taskList;
+        $clientsSeeIt = ! $task->hidden_from_clients && ! $list->hidden_from_clients;
+        $subcontractorsSeeIt = ! $task->hidden_from_subcontractors && ! $list->hidden_from_subcontractors;
+
+        return match (true) {
+            $clientsSeeIt && $subcontractorsSeeIt => null,
+            $clientsSeeIt => self::Client,
+            $subcontractorsSeeIt => self::Subcontractor,
+            default => self::AdminsOnly,
+        };
+    }
+
+    /**
+     * The audiences whose files the given user may see. Admins see every audience, Admins only included.
      *
      * @return list<self>
      */
     public static function visibleTo(User $user): array
     {
+        if ($user->isAdmin()) {
+            return self::cases();
+        }
+
         $sides = $user->visibleSides();
 
         return array_values(array_filter(

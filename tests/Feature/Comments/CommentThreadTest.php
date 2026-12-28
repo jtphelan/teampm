@@ -37,7 +37,7 @@ class CommentThreadTest extends TestCase
 
         $thread->assertSet('mode', 'client')
             ->assertSeeHtml('data-test="comment-tabs"')
-            ->assertSeeInOrder(['First client note', 'Third client note'])
+            ->assertSeeInOrder(['Third client note', 'First client note'])
             ->assertDontSee('Second sub note');
 
         $thread->set('mode', 'subcontractor')
@@ -45,8 +45,46 @@ class CommentThreadTest extends TestCase
             ->assertDontSee('First client note');
 
         $thread->set('mode', 'all')
-            ->assertSeeInOrder(['First client note', 'Second sub note', 'Third client note'])
+            ->assertSeeInOrder(['Third client note', 'Second sub note', 'First client note'])
             ->assertSeeHtml('data-side="subcontractor"');
+    }
+
+    public function test_comments_sort_newest_first_until_the_viewer_picks_oldest_first_which_is_remembered(): void
+    {
+        $this->freezeTime();
+        $task = $this->taskIn(Project::factory()->create());
+        $this->comment($task, Side::Client, 'Older note', now()->subHours(3));
+        $this->comment($task, Side::Client, 'Newer note', now()->subHour());
+        $admin = User::factory()->admin()->create();
+
+        Livewire::actingAs($admin)->test('comments.thread', ['task' => $task])
+            ->assertSeeInOrder(['Newer note', 'Older note'])
+            ->set('sort', 'oldest')
+            ->assertSeeInOrder(['Older note', 'Newer note']);
+
+        Livewire::actingAs($admin)->test('comments.thread', ['task' => $task])
+            ->assertSet('sort', 'oldest')
+            ->assertSeeInOrder(['Older note', 'Newer note']);
+    }
+
+    public function test_admin_sees_how_many_comments_each_tab_holds_and_nobody_else_does(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $this->comment($task, Side::Client, 'Client note');
+        $this->comment($task, Side::Subcontractor, 'Sub note one');
+        $this->comment($task, Side::Subcontractor, 'Sub note two');
+        $this->comment($task, Side::Subcontractor, 'Deleted sub note')->delete();
+
+        $thread = Livewire::actingAs(User::factory()->admin()->create())->test('comments.thread', ['task' => $task]);
+
+        $this->assertSame(['client' => 1, 'subcontractor' => 2, 'all' => 3], $thread->get('tabCounts'));
+        $thread->assertSeeHtml('data-test="comment-tab-count"');
+
+        $clientThread = Livewire::actingAs($this->userOfType(UserType::Client, $project))->test('comments.thread', ['task' => $task]);
+
+        $this->assertSame([], $clientThread->get('tabCounts'));
+        $clientThread->assertDontSeeHtml('data-test="comment-tab-count"');
     }
 
     /**

@@ -3,7 +3,8 @@
     viewer may see), `tags`, `taskList`, and the viewer-scoped `visible_comments_count` and `visible_attachments_count`.
 
     The title is the same plain link carrying `data-task-link` as a task row; resources/js/task-panel.js intercepts it to
-    open the flyout, so never add a click handler to it. `$draggable` adds the drag handle (the page decides it from
+    open the flyout, so never add a click handler to it. The comment count links
+    to the task's comments the same way (#feed). `$draggable` adds the drag handle (the page decides it from
     TaskPolicy), `$showList` the list's name, and `$canManage` (admins) the hidden-flag indicators.
 
     Usage: <x-projects.board-card :task="$task" :project="$project" :viewer="$viewer" :draggable="true" wire:key="…" />
@@ -81,10 +82,16 @@
         @endif
 
         @if ($task->visible_comments_count > 0)
-            <span class="inline-flex items-center gap-0.5 text-xs text-zinc-500 tabular-nums dark:text-zinc-400" data-test="comment-count">
+            <a
+                href="{{ route('projects.tasks.show', [$project, $task]) }}#feed"
+                data-task-link="{{ $task->id }}"
+                class="inline-flex items-center gap-0.5 rounded-md text-xs text-zinc-500 tabular-nums hover:text-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent dark:text-zinc-400 dark:hover:text-white"
+                title="{{ __('Go to comments') }}"
+                data-test="comment-count"
+            >
                 <flux:icon.chat-bubble-left variant="micro" />
                 <span class="sr-only">{{ __('Comments:') }}</span>{{ $task->visible_comments_count }}
-            </span>
+            </a>
         @endif
 
         @if ($task->visible_attachments_count > 0)

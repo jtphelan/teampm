@@ -4,6 +4,7 @@ use App\Actions\Attachments\StoreAttachment;
 use App\Actions\Comments\DeleteComment;
 use App\Actions\Comments\NotifiableUsers;
 use App\Actions\Comments\PostComment;
+use App\Actions\Comments\StripMentions;
 use App\Actions\Comments\UpdateComment;
 use App\Enums\Side;
 use App\Models\Attachment;
@@ -20,18 +21,21 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\Session;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
 
 /*
- * The comment feed of a task, oldest first, with the composer at the bottom.
+ * The comment feed of a task, newest first unless the viewer picks oldest first (remembered for their session), with the
+ * composer at the bottom.
  *
  * Clients and subcontractors get one feed for their own side and never learn another side exists. Admins get
- * Client, Subcontractor and All tabs; in All both sides are merged chronologically and the composer needs an explicit
+ * Client, Subcontractor and All tabs, each with its comment count; in All both sides are merged chronologically and the composer needs an explicit
  * side. Every query goes through Comment::visibleTo; the tab only narrows it.
  *
- * Admins can transfer a comment to the other side: its body is loaded into the other side's composer for editing,
+ * Admins can transfer a comment to the other side: its body, without any @mentions (StripMentions), is loaded into the
+ * other side's composer for editing,
  * its files are offered as unticked checkboxes, and posting goes through PostComment with the source comment.
  *
  * Opening the thread marks the viewer's notifications for comments they can see on this task as read and dispatches
@@ -46,6 +50,10 @@ new class extends Component
      */
     public const string ALL = 'all';
 
+    public const string NEWEST_FIRST = 'newest';
+
+    public const string OLDEST_FIRST = 'oldest';
+
     /**
      * The most files one comment may carry.
      */
@@ -57,6 +65,12 @@ new class extends Component
      * The selected tab for viewers who see both sides: a side value or "all". Empty for everyone else.
      */
     public string $mode = '';
+
+    /**
+     * NEWEST_FIRST or OLDEST_FIRST. Anything else counts as newest first.
+     */
+    #[Session(key: 'comment-sort')]
+    public string $sort = self::NEWEST_FIRST;
 
     public string $body = '';
 
@@ -145,7 +159,7 @@ new class extends Component
     }
 
     /**
-     * The comments in the selected feed, oldest first. Always scoped by Comment::visibleTo.
+     * The comments in the selected feed, in the chosen order. Always scoped by Comment::visibleTo.
      *
      * @return Collection<int, Comment>
      */
@@ -159,6 +173,7 @@ new class extends Component
         }
 
         $viewer = $this->viewer();
+        $direction = $this->sort === self::OLDEST_FIRST ? 'asc' : 'desc';
         $feedSide = count($this->viewableSides) > 1 ? Side::tryFrom($this->mode) : null;
 
         $comments = Comment::query()
@@ -173,8 +188,8 @@ new class extends Component
                 'transferredFrom' => fn ($query) => $query->visibleTo($viewer),
                 'transfers' => fn ($query) => $query->visibleTo($viewer)->orderBy('id'),
             ]))
-            ->orderBy('created_at')
-            ->orderBy('id')
+            ->orderBy('created_at', $direction)
+            ->orderBy('id', $direction)
             ->get();
 
         foreach ($comments as $comment) {
@@ -182,6 +197,37 @@ new class extends Component
         }
 
         return $comments;
+    }
+
+    /**
+     * How many comments each tab lists, keyed by tab. Empty for viewers without tabs.
+     *
+     * @return array<string, int>
+     */
+    #[Computed]
+    public function tabCounts(): array
+    {
+        $task = $this->current;
+
+        if ($task === null || count($this->viewableSides) <= 1) {
+            return [];
+        }
+
+        $bySide = Comment::query()
+            ->visibleTo($this->viewer())
+            ->where('task_id', $task->getKey())
+            ->toBase()
+            ->selectRaw('side, count(*) as aggregate')
+            ->groupBy('side')
+            ->pluck('aggregate', 'side');
+
+        $counts = [];
+
+        foreach ($this->viewableSides as $side) {
+            $counts[$side->value] = (int) ($bySide[$side->value] ?? 0);
+        }
+
+        return [...$counts, self::ALL => array_sum($counts)];
     }
 
     /**
@@ -383,7 +429,7 @@ new class extends Component
 
     /**
      * Load a comment into the other side's composer for editing before it is posted there (admins only). The source
-     * author's name is never carried over, and none of its files are ticked.
+     * author's name and any @mentions are never carried over, and none of its files are ticked.
      */
     public function startTransfer(int $commentId): void
     {
@@ -401,7 +447,7 @@ new class extends Component
 
         $this->transferFromId = $source->id;
         $this->copyAttachmentIds = [];
-        $this->body = $source->body;
+        $this->body = app(StripMentions::class)->handle($source->body);
 
         if ($this->mode === self::ALL) {
             $this->composerSide = $target->value;
@@ -587,6 +633,7 @@ new class extends Component
             $this->current,
             $this->isUnified,
             $this->comments,
+            $this->tabCounts,
             $this->permissions,
             $this->composerSideValue,
             $this->notifyOptions,
@@ -664,14 +711,24 @@ new class extends Component
     $viewer = auth()->user();
 @endphp
 
-<section class="space-y-4" data-test="comments">
-    <flux:heading size="lg" level="3">{{ __('Comments') }}</flux:heading>
+<section class="scroll-mt-6 space-y-4" data-test="comments" data-flyout-section="feed">
+    <div class="flex min-h-8 flex-wrap items-center justify-between gap-2">
+        <flux:heading size="lg" level="3">{{ __('Comments') }}</flux:heading>
+
+        @if ($task !== null && $this->comments->isNotEmpty())
+            <flux:select variant="listbox" wire:model.live="sort" size="sm" class="w-auto! min-w-36" :aria-label="__('Sort comments')" data-test="comment-sort">
+                <flux:select.option :value="$this::NEWEST_FIRST">{{ __('Newest first') }}</flux:select.option>
+                <flux:select.option :value="$this::OLDEST_FIRST">{{ __('Oldest first') }}</flux:select.option>
+            </flux:select>
+        @endif
+    </div>
 
     @if ($task !== null)
         @php
             $sides = $this->viewableSides;
             $isUnified = $this->isUnified;
             $comments = $this->comments;
+            $tabCounts = $this->tabCounts;
             $permissions = $this->permissions;
             $composerSide = $this->composerSideValue;
             $transferSource = $this->transferSource;
@@ -681,10 +738,16 @@ new class extends Component
         @if (count($sides) > 1)
             <flux:tabs wire:model.live="mode" size="sm" data-test="comment-tabs">
                 @foreach ($sides as $side)
-                    <flux:tab :name="$side->value" wire:key="comment-tab-{{ $side->value }}">{{ $side->label() }}</flux:tab>
+                    <flux:tab :name="$side->value" wire:key="comment-tab-{{ $side->value }}">
+                        {{ $side->label() }}
+                        <x-comments.tab-count :count="$tabCounts[$side->value]" />
+                    </flux:tab>
                 @endforeach
 
-                <flux:tab name="all" wire:key="comment-tab-all">{{ __('All') }}</flux:tab>
+                <flux:tab name="all" wire:key="comment-tab-all">
+                    {{ __('All') }}
+                    <x-comments.tab-count :count="$tabCounts['all']" />
+                </flux:tab>
             </flux:tabs>
         @endif
 
@@ -720,7 +783,7 @@ new class extends Component
                     <flux:callout.text>{{ __('Only what you post here is shared. Tick the files to copy across.') }}</flux:callout.text>
 
                     <x-slot name="actions">
-                        <flux:button size="sm" variant="ghost" wire:click="cancelTransfer" data-test="comment-transfer-cancel">{{ __('Cancel') }}</flux:button>
+                        <flux:button size="sm" variant="primary" color="violet" icon="x-mark" wire:click="cancelTransfer" data-test="comment-transfer-cancel">{{ __('Cancel transfer') }}</flux:button>
                     </x-slot>
                 </flux:callout>
             @endif

@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Livewire\Features\SupportFileUploads\TemporaryUploadedFile;
 use Livewire\WithFileUploads;
@@ -21,7 +22,8 @@ use Livewire\WithFileUploads;
 /*
  * The task's own files (not those posted with comments) that the viewer may see, through Attachment::visibleTo.
  *
- * Admins choose who sees each upload (Client, Subcontractor or Both) and see that audience on every file. Clients
+ * Admins choose who sees each upload (Client, Subcontractor, Both or Admins only) and see that audience on every
+ * file. The choice starts at the audience that fits who can see the task (AttachmentAudience::suggestedFor). Clients
  * upload for the client side and subcontractors for theirs. Uploaders and admins may delete a file.
  */
 new class extends Component
@@ -41,9 +43,16 @@ new class extends Component
     public array $uploads = [];
 
     /**
-     * The audience an admin picked for the upload. There is no default, so admins always pick one.
+     * The audience of an admin's upload. It starts at the suggested one; a task both sides see has none, so there the
+     * admin always picks. Empty for everyone else.
      */
     public string $audience = '';
+
+    /**
+     * The audience last suggested, to tell when a change to the task's visibility changes the suggestion.
+     */
+    #[Locked]
+    public string $suggestedAudience = '';
 
     #[Locked]
     public ?int $deletingId = null;
@@ -53,6 +62,25 @@ new class extends Component
         Gate::authorize('view', $task);
 
         $this->task = $task;
+        $this->suggestAudience();
+    }
+
+    /**
+     * Follow the task's hidden flags while the flyout is open. An audience the admin picked stays unless the suggestion
+     * itself changed.
+     */
+    #[On('task-updated')]
+    public function refreshSuggestedAudience(): void
+    {
+        $previous = $this->suggestedAudience;
+        $picked = $this->audience;
+
+        $this->forgetComputed();
+        $this->suggestAudience();
+
+        if ($this->suggestedAudience === $previous) {
+            $this->audience = $picked;
+        }
     }
 
     /**
@@ -118,7 +146,7 @@ new class extends Component
     }
 
     /**
-     * The audiences the viewer may upload for: all three for admins, their own side for everyone else.
+     * The audiences the viewer may upload for: every one for admins, their own side for everyone else.
      *
      * @return list<AttachmentAudience>
      */
@@ -138,7 +166,7 @@ new class extends Component
     }
 
     /**
-     * The audience of the next upload: the only one the viewer may use, or the one an admin picked.
+     * The audience of the next upload: the only one the viewer may use, or the one selected by an admin.
      */
     #[Computed]
     public function uploadAudience(): ?AttachmentAudience
@@ -159,7 +187,10 @@ new class extends Component
         $this->validate($this->uploadRules(), $this->uploadMessages());
     }
 
-    public function removeUpload(int $index): void
+    /**
+     * Never name this removeUpload: Livewire's $wire.removeUpload() takes that call over in the browser.
+     */
+    public function removePendingUpload(int $index): void
     {
         $upload = $this->uploads[$index] ?? null;
 
@@ -208,6 +239,7 @@ new class extends Component
         $this->reset('uploads', 'audience');
         $this->resetValidation();
         $this->forgetComputed();
+        $this->suggestAudience();
 
         Flux::toast(variant: 'success', text: trans_choice('{1} File uploaded.|[2,*] :count files uploaded.', $count, ['count' => $count]));
     }
@@ -264,6 +296,16 @@ new class extends Component
             'uploads.*.file' => __('The file could not be uploaded.'),
             'uploads.*.max' => __('Each file must be 25 MB or smaller.'),
         ];
+    }
+
+    private function suggestAudience(): void
+    {
+        $task = $this->current;
+
+        $suggested = $task !== null && count($this->audiences) > 1 ? AttachmentAudience::suggestedFor($task) : null;
+
+        $this->suggestedAudience = $suggested instanceof AttachmentAudience ? $suggested->value : '';
+        $this->audience = $this->suggestedAudience;
     }
 
     private function forgetComputed(): void
@@ -346,11 +388,7 @@ new class extends Component
                         </x-slot:details>
 
                         @if ($showsAudience)
-                            <flux:badge
-                                size="sm"
-                                :color="match ($file->audience) { AttachmentAudience::Client => 'blue', AttachmentAudience::Subcontractor => 'amber', AttachmentAudience::Both => 'zinc' }"
-                                data-audience="{{ $file->audience->value }}"
-                            >{{ $file->audience === AttachmentAudience::Both ? __('Both') : $file->audience->label() }}</flux:badge>
+                            <x-audience-badge :audience="$file->audience" />
                         @endif
 
                         @if ($deletable[$file->id] ?? false)
@@ -392,7 +430,7 @@ new class extends Component
                                 wire:key="task-upload-{{ $index }}-{{ $upload->getFilename() }}"
                             >
                                 <x-slot name="actions">
-                                    <flux:file-item.remove wire:click="removeUpload({{ $index }})" :aria-label="__('Remove file: :name', ['name' => $upload->getClientOriginalName()])" />
+                                    <flux:file-item.remove wire:click="removePendingUpload({{ $index }})" :aria-label="__('Remove file: :name', ['name' => $upload->getClientOriginalName()])" />
                                 </x-slot>
                             </flux:file-item>
                         @endforeach

@@ -17,7 +17,8 @@ class AttachmentPolicy
     public function __construct(private TaskPolicy $tasks) {}
 
     /**
-     * A file is visible when its audience includes one of the user's sides and its task is visible.
+     * A file is visible when its audience includes one of the user's sides (Admins only: admins alone) and its task is
+     * visible.
      */
     public function view(User $user, Attachment $attachment): Response
     {
@@ -35,7 +36,7 @@ class AttachmentPolicy
     }
 
     /**
-     * Admins may upload for any audience, including both sides; everyone else only for their own side.
+     * Admins may upload for any audience, including both sides and Admins only; everyone else only for their own side.
      */
     public function create(User $user, Task $task, AttachmentAudience $audience): Response
     {

@@ -16,7 +16,7 @@ class AttachmentAudienceTest extends TestCase
     public static function visibleAudiences(): array
     {
         return [
-            'admin' => [UserType::Admin, [AttachmentAudience::Client, AttachmentAudience::Subcontractor, AttachmentAudience::Both]],
+            'admin' => [UserType::Admin, [AttachmentAudience::Client, AttachmentAudience::Subcontractor, AttachmentAudience::Both, AttachmentAudience::AdminsOnly]],
             'client' => [UserType::Client, [AttachmentAudience::Client, AttachmentAudience::Both]],
             'subcontractor' => [UserType::Subcontractor, [AttachmentAudience::Subcontractor, AttachmentAudience::Both]],
         ];

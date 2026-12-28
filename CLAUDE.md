@@ -127,6 +127,7 @@ Local dev runs on **DDEV**: https://teampm.ddev.site, MySQL 8.4, Mailpit at http
 | Static analysis | `vendor/bin/phpstan analyse --memory-limit=1G` |
 | Frontend build | `ddev npm run build` in the main checkout (its `node_modules` holds Linux bindings); plain `npm run build` in worktrees |
 | Full CI check | `composer test` |
+| Import from Teamwork (one-off) | `teamwork:fetch` (`--files` for contents) → `teamwork:map`, edit `storage/app/teamwork/mapping.json` → `teamwork:import --dry-run` → `teamwork:import` → `teamwork:verify`. Every step can be repeated. |
 | Create an admin (registration is off) | `php artisan users:create-admin` (or `--send-reset-link`); the demo seeder refuses to run in production |
 
 **Worktrees (parallel agents):** run `composer worktree:setup` in a fresh worktree.

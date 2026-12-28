@@ -125,7 +125,11 @@ class BuildTeamworkMapTest extends TestCase
                 ['id' => 100, 'name' => 'Fix the header', 'tasklistId' => 11, 'tagIds' => [7]],
                 ['id' => 200, 'name' => 'Fix the Header!', 'tasklistId' => 21, 'tagIds' => []],
             ],
-            'comments' => [$comment(1, 10, 1), $comment(2, 10, 2), $comment(3, 20, 3), $comment(4, 30, 1)],
+            'comments' => [
+                $comment(1, 10, 1), $comment(2, 10, 2), $comment(3, 20, 3), $comment(4, 30, 1),
+                // The admin's old subcontractor account: more comments than the client's, but still the admin's.
+                $comment(5, 10, 4), $comment(6, 10, 4), $comment(7, 10, 4),
+            ],
             'files' => [],
             'timelogs' => [['id' => 1, 'userId' => 3]],
             'tags' => [['id' => 7, 'name' => 'Critical', 'color' => '#d84640'], ['id' => 8, 'name' => '41', 'color' => null]],

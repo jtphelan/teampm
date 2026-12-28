@@ -59,6 +59,7 @@ class FetchTeamworkData
 
         $this->stage('members', $fresh, $report, fn (): array => [$this->members(), null]);
         $this->stage('links', $fresh, $report, fn (): array => [$this->links(), null]);
+        $this->stage('file-categories', $fresh, $report, fn (): array => [$this->fileCategories(), null]);
     }
 
     /**
@@ -163,5 +164,23 @@ class FetchTeamworkData
         } while ($page++ < (int) $response->header('X-Pages'));
 
         return $links;
+    }
+
+    /**
+     * The folders of each project's files, which only the v1 API lists.
+     *
+     * @return list<array{id: int, name: string}>
+     */
+    private function fileCategories(): array
+    {
+        $categories = [];
+
+        foreach ($this->staging->rows('projects') as $project) {
+            foreach ($this->client->get("projects/{$project['id']}/fileCategories.json")['categories'] ?? [] as $category) {
+                $categories[] = ['id' => (int) $category['id'], 'name' => (string) $category['name']];
+            }
+        }
+
+        return $categories;
     }
 }

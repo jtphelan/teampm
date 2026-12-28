@@ -113,6 +113,20 @@ class BuildTeamworkMap
     }
 
     /**
+     * Each person's type by Teamwork id. Someone's old account counts as the account it merges into: an admin's comments
+     * from years ago are still an admin's.
+     *
+     * @param  list<array<string, mixed>>  $people
+     * @return Collection<int, string>
+     */
+    private function effectiveTypes(array $people): Collection
+    {
+        $byId = collect($people)->keyBy('teamwork_id');
+
+        return $byId->map(fn (array $person): string => $byId[$person['merge_into'] ?? 0]['type'] ?? $person['type']);
+    }
+
+    /**
      * Companies that own a project and whose people never logged time: clients don't, subcontractors do.
      *
      * @return list<int>
@@ -140,7 +154,7 @@ class BuildTeamworkMap
     private function projects(array $existing, array $skipped, array $people): array
     {
         $mapped = collect($existing)->flatMap(fn (array $target): array => $target['sources'])->concat($skipped)->pluck('teamwork_id');
-        $types = collect($people)->pluck('type', 'teamwork_id');
+        $types = $this->effectiveTypes($people);
         $companies = $this->keyed('companies');
         $peopleById = $this->keyed('people');
         $listProjects = collect($this->staging->rows('tasklists'))->pluck('projectId', 'id');

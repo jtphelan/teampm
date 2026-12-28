@@ -33,8 +33,8 @@ class AttachmentAudienceTest extends TestCase
         $this->assertSame($expected, AttachmentAudience::visibleTo($user));
     }
 
-    public function test_task_files_never_use_admins_only(): void
+    public function test_import_sources_are_for_a_side_or_both_never_admins_only(): void
     {
-        $this->assertSame([AttachmentAudience::Client, AttachmentAudience::Subcontractor, AttachmentAudience::Both], AttachmentAudience::forTasks());
+        $this->assertSame([AttachmentAudience::Client, AttachmentAudience::Subcontractor, AttachmentAudience::Both], AttachmentAudience::forImportSources());
     }
 }

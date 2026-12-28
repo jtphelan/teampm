@@ -19,8 +19,8 @@
  * Entries the panel pushes carry { taskPanel: { taskId, depth } } and deliberately no `alpine` key, so Livewire's
  * navigate popstate handler leaves them alone. `depth` counts the panel entries stacked above the page's own entry.
  *
- * A task link may carry a #comments, #files or #time hash; the flyout then scrolls to that section once it shows the
- * task (the task list's quick-actions toolbar links to them).
+ * A task link may carry a #feed (the comments), #comments (the comment composer), #files or #time hash; the flyout then
+ * scrolls to that section once it shows the task (the comment counts and the quick-actions toolbar link to them).
  *
  * $followLink(href, taskId) lets elements that can't be anchors (flux:command items) and the search palette's task
  * results behave like these links: a task of this project opens in the flyout, anything else navigates.
@@ -195,8 +195,9 @@ document.addEventListener('alpine:init', () => {
         },
 
         /*
-         * A task URL with a #comments, #files or #time hash (the task list's quick actions link to them) scrolls the
-         * flyout to that section ([data-flyout-section]) once the task is shown.
+         * A task URL with a #feed, #comments, #files or #time hash scrolls the flyout to that section
+         * ([data-flyout-section]) once the task is shown. The feed can be taller than the flyout, so it lines up with
+         * the top; the others are centered.
          */
         scrollToSection() {
             let section = window.location.hash.slice(1)
@@ -204,7 +205,7 @@ document.addEventListener('alpine:init', () => {
             if (!/^[a-z]+$/.test(section)) return
 
             this.$nextTick(() => {
-                this.dialog()?.querySelector(`[data-flyout-section="${section}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                this.dialog()?.querySelector(`[data-flyout-section="${section}"]`)?.scrollIntoView({ behavior: 'smooth', block: section === 'feed' ? 'start' : 'center' })
             })
         },
 

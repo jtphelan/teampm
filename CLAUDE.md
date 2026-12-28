@@ -29,11 +29,11 @@ The full build plan lives in the approved plan. The rules below are the parts ev
   - Clients and subcontractors see only projects they're members of (`project_user`).
 - **Side** (`App\Enums\Side`): `Client` (code `c`) or `Subcontractor` (code `s`).
   - Admins have both sides, clients have `Client`, subcontractors have `Subcontractor`.
-  - Comments have one side. Attachments have an `audience`: Client, Subcontractor or Both. Project files (and notebooks) may also be Admins only.
+  - Comments have one side. Attachments (task and project files) and notebooks have an `audience`: Client, Subcontractor, Both or Admins only.
 - **Company**: a client company. Client users belong to one, and every project belongs to one. A subcontractor may also belong to one (the firm they work through); it's shown to admins only and grants no access.
 - **Hidden flags**: `hidden_from_clients` and `hidden_from_subcontractors`, on tasks and on task lists.
 - **Activity**: one thing that happened in a project (task created, status changed, comment posted, file uploaded, time logged, …), recorded by `RecordActivity`. It stores ids and scalar values only, never titles, names or text, and has an `audience` (`AttachmentAudience`, including Admins only). The project Activity page (`projects/{project}/activity`) and the flyout's History section list them.
-- **Comment transfer**: an admin-only action that copies a comment into the other side's composer for editing before posting. It sets `comments.transferred_from_id`.
+- **Comment transfer**: an admin-only action that copies a comment, without its @mentions, into the other side's composer for editing before posting. It sets `comments.transferred_from_id`.
 - **Public submission**: a task sent through a project's public form (`/submit/{slug}`) or API (`POST /api/v1/submissions`, project key) by someone not signed in. Allowed senders are the project's client members and addresses on its approved domains. An unverified address confirms by email first (`task_submissions`), which creates a passwordless, verified client account that joins the project. The task is created through `CreateTask` as that client. The pages and API are never indexed or linked publicly.
 
 ## Visibility and permission matrix (non-negotiable)
@@ -44,6 +44,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Tasks and lists | all | all in project, unless `hidden_from_clients` | all in project, unless `hidden_from_subcontractors` |
 | Client description, comments, files | yes | yes | **never** |
 | Sub description, comments, files | yes | **never** | yes |
+| Admins only files (task files) | yes | **never** | **never** |
 | Project files (`projects/{project}/files`) | all, including Admins only; upload and delete | audience Client or Both | audience Subcontractor or Both |
 | Notebooks (`projects/{project}/notebooks`) | all, including Admins only; create, edit and delete | read, audience Client or Both | read, audience Subcontractor or Both |
 | Unified comment feed | yes | no | no |
@@ -60,7 +61,7 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Edit or delete own comments | yes | yes | yes |
 | Transfer a comment to the other side | yes | no | no |
 | Track and log time | yes | no | yes |
-| Time reports | all | no | no (own entries on /time) |
+| Time reports | all | no | no (own entries on /time, with a CSV export of them) |
 | Manage companies, people, tags, invitations | yes | no | no |
 | Public request settings (form, domains, API key) | yes | no | no |
 
@@ -111,7 +112,7 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 
 **Files:**
 - Every attachment has a `project_id`. Task files also have a `task_id` (kept in step by the model). Project files have none and may have a `folder`.
-- `AttachmentAudience::AdminsOnly` is for project files and notebooks only; task files use `AttachmentAudience::forTasks()`.
+- Task files, project files and notebooks may all be `AttachmentAudience::AdminsOnly`. An admin's upload to a task starts at `AttachmentAudience::suggestedFor()`, the audience that fits who can see the task.
 - Use the `attachments` disk: local in dev and tests, Cloudflare R2 in production.
 - Downloads go through the `attachments.show` route, which authorizes and then redirects to a short-lived `temporaryUrl` with a forced download disposition.
 - Never put storage URLs in Livewire state or emails.
@@ -155,6 +156,7 @@ The site is https://teampm.ddev.site, with MySQL 8.4 and Mailpit at https://team
 | Static analysis | `ddev exec vendor/bin/phpstan analyse --memory-limit=1G` |
 | Frontend build | `ddev npm run build` |
 | Full CI check | `ddev composer test` |
+| Import from Teamwork (one-off, run each with `ddev artisan`) | `teamwork:fetch` (`--files` for contents) → `teamwork:map`, edit `storage/app/teamwork/mapping.json` → `teamwork:import --dry-run` → `teamwork:import` → `teamwork:verify`. Every step can be repeated. |
 | Create an admin (registration is off) | `ddev artisan users:create-admin` (or `--send-reset-link`); the demo seeder refuses to run in production |
 
 **Worktrees (parallel agents)** are the exception: they run on the host, not in DDEV, and need PHP 8.4 or later on the host. Run `composer worktree:setup` in a fresh worktree.

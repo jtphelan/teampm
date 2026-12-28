@@ -86,15 +86,17 @@ class ProjectNotebooksPageTest extends TestCase
     }
 
     #[DataProvider('singleSideViewers')]
-    public function test_a_readable_notebook_shows_its_body_but_no_editing(UserType $type, string $own): void
+    public function test_a_readable_notebook_shows_its_body_but_no_editing(UserType $type, string $own, string $other): void
     {
         $project = Project::factory()->create();
         $notebook = $this->notebook($project, $type === UserType::Client ? AttachmentAudience::Client : AttachmentAudience::Subcontractor, $own);
+        $this->notebook($project, $type === UserType::Client ? AttachmentAudience::Subcontractor : AttachmentAudience::Client, $other);
         $viewer = $this->userOfType($type, $project);
 
         $this->actingAs($viewer)->get(route('projects.notebooks.show', [$project, $notebook, 'edit' => 1]))
             ->assertOk()
             ->assertSee(["{$own} body", $own])
+            ->assertDontSee($other)
             ->assertDontSeeHtml('data-test="notebook-editor"')
             ->assertDontSeeHtml('data-test="edit-notebook"')
             ->assertSeeHtml('data-segment="notebook"');

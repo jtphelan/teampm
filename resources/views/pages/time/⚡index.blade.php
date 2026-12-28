@@ -29,6 +29,7 @@ use Livewire\Component;
  *
  * Entries on tasks the viewer can no longer see keep their time but not the task's name or link. Logging, editing and
  * deleting go through LogTime, UpdateTimeEntry and DeleteTimeEntry. Refreshes on timer-changed and time-logged.
+ * The CSV export (time.export) covers any dates and, like the page, only the viewer's own entries.
  */
 new #[Title('Time')] class extends Component
 {
@@ -50,6 +51,10 @@ new #[Title('Time')] class extends Component
     public string $logDescription = '';
 
     public bool $logBillable = true;
+
+    public string $exportFrom = '';
+
+    public string $exportTo = '';
 
     #[Locked]
     public ?int $editingEntryId = null;
@@ -223,6 +228,34 @@ new #[Title('Time')] class extends Component
         $this->modal('log-time')->show();
     }
 
+    /**
+     * Ask for the dates to export, starting at the shown month (up to today).
+     */
+    public function openExport(): void
+    {
+        $this->resetErrorBag();
+        $this->exportFrom = $this->monthStart->toDateString();
+        $this->exportTo = min($this->monthStart->endOfMonth()->toDateString(), $this->today);
+
+        $this->modal('export-time')->show();
+    }
+
+    public function export(): void
+    {
+        $this->validate([
+            'exportFrom' => ['required', 'date_format:Y-m-d'],
+            'exportTo' => ['required', 'date_format:Y-m-d', 'after_or_equal:exportFrom'],
+        ], [
+            'exportTo.after_or_equal' => __('The end date can’t be before the start date.'),
+        ], [
+            'exportFrom' => __('start date'),
+            'exportTo' => __('end date'),
+        ]);
+
+        $this->modal('export-time')->close();
+        $this->redirectRoute('time.export', ['from' => $this->exportFrom, 'to' => $this->exportTo]);
+    }
+
     public function editEntry(int $entryId): void
     {
         $entry = $this->ownEntries()->findOrFail($entryId);
@@ -382,7 +415,10 @@ new #[Title('Time')] class extends Component
     <div class="flex flex-wrap items-center justify-between gap-4">
         <flux:heading size="xl" level="1">{{ __('My time') }}</flux:heading>
 
-        <flux:button variant="primary" icon="plus" wire:click="openLog" data-test="open-log-time">{{ __('Log time') }}</flux:button>
+        <div class="flex flex-wrap items-center gap-2">
+            <flux:button icon="arrow-down-tray" wire:click="openExport" data-test="open-export-time">{{ __('Export CSV') }}</flux:button>
+            <flux:button variant="primary" icon="plus" wire:click="openLog" data-test="open-log-time">{{ __('Log time') }}</flux:button>
+        </div>
     </div>
 
     <div class="flex flex-wrap items-center gap-2" data-test="month-navigation">
@@ -532,6 +568,30 @@ new #[Title('Time')] class extends Component
                 </flux:modal.close>
 
                 <flux:button type="submit" variant="primary" data-test="save-time-entry">{{ __('Save') }}</flux:button>
+            </div>
+        </form>
+    </flux:modal>
+
+    <flux:modal name="export-time" class="w-full md:w-[28rem]">
+        <form wire:submit="export" class="space-y-6">
+            <div>
+                <flux:heading size="lg">{{ __('Export your time') }}</flux:heading>
+                <flux:text class="mt-2">{{ __('Downloads your own time entries for these dates as a CSV file.') }}</flux:text>
+            </div>
+
+            <div class="grid gap-4 sm:grid-cols-2">
+                <flux:date-picker wire:model="exportFrom" :max="$this->today" :label="__('From')" />
+                <flux:date-picker wire:model="exportTo" :max="$this->today" :label="__('To')" />
+            </div>
+
+            <div class="flex gap-2">
+                <flux:spacer />
+
+                <flux:modal.close>
+                    <flux:button variant="ghost">{{ __('Cancel') }}</flux:button>
+                </flux:modal.close>
+
+                <flux:button type="submit" variant="primary" icon="arrow-down-tray" data-test="export-time">{{ __('Export CSV') }}</flux:button>
             </div>
         </form>
     </flux:modal>

@@ -67,18 +67,18 @@ class ImportTeamworkFiles
     }
 
     /**
-     * @param  array<int, Side>  $sides  each imported Teamwork project's side
+     * @param  array<int, AttachmentAudience>  $audiences  who each imported Teamwork project is for
      */
-    public function handle(array $sides, ImportedPeople $people): void
+    public function handle(array $audiences, ImportedPeople $people): void
     {
-        $this->files($sides, $people);
+        $this->files($audiences, $people);
         $this->images($people);
     }
 
     /**
-     * @param  array<int, Side>  $sides
+     * @param  array<int, AttachmentAudience>  $audiences
      */
-    private function files(array $sides, ImportedPeople $people): void
+    private function files(array $audiences, ImportedPeople $people): void
     {
         $waiting = 0;
         $categories = $this->site->all('file-categories')->pluck('name', 'id');
@@ -89,9 +89,9 @@ class ImportTeamworkFiles
 
         foreach ($this->site->all('files') as $id => $row) {
             $projectId = $this->ledger->find('project', $row['projectId']);
-            $side = $sides[$row['projectId']] ?? null;
+            $audience = $audiences[$row['projectId']] ?? null;
 
-            if ($projectId === null || $side === null || $this->ledger->find('file', $id) !== null) {
+            if ($projectId === null || $audience === null || $this->ledger->find('file', $id) !== null) {
                 continue;
             }
 
@@ -103,7 +103,7 @@ class ImportTeamworkFiles
 
             $name = (string) ($row['originalName'] ?: $row['displayName']);
             $attributes = [
-                ...$this->placement($row, array_values($commentsByFile->get($id, new Collection)->all()), array_values($tasksByFile->get($id, new Collection)->all()), $projectId, $side),
+                ...$this->placement($row, array_values($commentsByFile->get($id, new Collection)->all()), array_values($tasksByFile->get($id, new Collection)->all()), $projectId, $audience),
                 'uploader_id' => $people->user($row['uploadedByUserID'])->id,
                 'created_at' => Carbon::parse($row['uploadedAt']),
                 'updated_at' => Carbon::parse($row['uploadedAt']),
@@ -130,7 +130,7 @@ class ImportTeamworkFiles
      * @param  list<array<string, mixed>>  $tasks  the tasks it is on, each under "taskId"
      * @return array{project_id: int, task_id: int|null, comment_id: int|null, audience: AttachmentAudience}
      */
-    private function placement(array $row, array $comments, array $tasks, int $projectId, Side $side): array
+    private function placement(array $row, array $comments, array $tasks, int $projectId, AttachmentAudience $audience): array
     {
         $forAdmins = ['project_id' => $projectId, 'task_id' => null, 'comment_id' => null, 'audience' => AttachmentAudience::AdminsOnly];
 
@@ -149,8 +149,8 @@ class ImportTeamworkFiles
         $taskId = collect($tasks)->map(fn (array $use): ?int => $this->ledger->find('task', $use['taskId']))->filter()->first();
 
         return $taskId === null
-            ? [...$forAdmins, 'audience' => AttachmentAudience::forSide($side)]
-            : ['project_id' => Task::query()->whereKey($taskId)->valueOrFail('project_id'), 'task_id' => $taskId, 'comment_id' => null, 'audience' => AttachmentAudience::forSide($side)];
+            ? [...$forAdmins, 'audience' => $audience]
+            : ['project_id' => Task::query()->whereKey($taskId)->valueOrFail('project_id'), 'task_id' => $taskId, 'comment_id' => null, 'audience' => $audience];
     }
 
     /**

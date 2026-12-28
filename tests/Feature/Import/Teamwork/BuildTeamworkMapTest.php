@@ -57,7 +57,7 @@ class BuildTeamworkMapTest extends TestCase
     {
         $map = app(BuildTeamworkMap::class)->handle();
 
-        $this->assertSame(['Acme Website (client) + Acme Build (subcontractor)'], $map['suggestions']['merges']);
+        $this->assertSame(['Acme Website (client) + Acme Build (subcontractor)'], $map[BuildTeamworkMap::SUGGESTIONS]['merges']);
         $this->assertCount(4, $map['projects']);
     }
 
@@ -76,7 +76,7 @@ class BuildTeamworkMapTest extends TestCase
 
         $this->assertSame(['Acme'], array_column($again['projects'], 'name'));
         $this->assertSame($map['people'], $again['people']);
-        $this->assertSame([['title' => 'Fix the header', 'pair' => [100, 200]]], $again['suggestions']['task_pairs']);
+        $this->assertSame([['title' => 'Fix the header', 'pair' => [100, 200]]], $again[BuildTeamworkMap::SUGGESTIONS]['task_pairs']);
         $this->assertSame([], $again['task_pairs']);
     }
 

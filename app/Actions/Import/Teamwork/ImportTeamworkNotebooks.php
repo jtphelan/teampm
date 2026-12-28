@@ -4,7 +4,6 @@ namespace App\Actions\Import\Teamwork;
 
 use App\Actions\SanitizeHtml;
 use App\Enums\AttachmentAudience;
-use App\Enums\Side;
 use App\Models\Notebook;
 use App\Models\Project;
 use Illuminate\Container\Attributes\Config;
@@ -31,7 +30,7 @@ class ImportTeamworkNotebooks
     ) {}
 
     /**
-     * @param  list<array{teamwork_id: int, side: Side}>  $sources
+     * @param  list<array{teamwork_id: int, audience: AttachmentAudience}>  $sources
      */
     public function handle(Project $project, array $sources, ImportedPeople $people): void
     {
@@ -49,7 +48,7 @@ class ImportTeamworkNotebooks
     }
 
     /**
-     * @param  array{teamwork_id: int, side: Side}  $source
+     * @param  array{teamwork_id: int, audience: AttachmentAudience}  $source
      */
     private function notebooks(Project $project, array $source, ImportedPeople $people): void
     {
@@ -58,14 +57,14 @@ class ImportTeamworkNotebooks
                 continue;
             }
 
-            $reader = $this->isPrivateNotebook($row) ? null : $source['side'];
-            $comments = collect($this->site->commentsOn('notebook', $row['id']))->filter(fn (array $comment): bool => $reader === null || ! $comment['isPrivate']);
+            $readers = $this->isPrivateNotebook($row) ? AttachmentAudience::AdminsOnly : $source['audience'];
+            $comments = collect($this->site->commentsOn('notebook', $row['id']))->filter(fn (array $comment): bool => $readers === AttachmentAudience::AdminsOnly || ! $comment['isPrivate']);
 
-            $this->create('notebook', $row['id'], $project, $reader, $people, [
+            $this->create('notebook', $row['id'], $project, $readers, $people, [
                 'title' => $row['name'],
                 'body' => $this->convert->html($row['contents']).$this->discussion($comments->map(fn (array $comment): array => [
                     'personId' => $comment['postedByUserId'], 'at' => $comment['postedDateTime'], 'html' => $comment['htmlBody'] ?: $comment['body'],
-                ])->all(), $people, $reader),
+                ])->all(), $people, $readers),
                 'authorId' => $row['createdBy']['id'] ?? null,
                 'createdAt' => $row['createdAt'] ?? $row['dateCreated'],
                 'updatedAt' => $row['updatedAt'] ?? $row['dateUpdated'],
@@ -74,7 +73,7 @@ class ImportTeamworkNotebooks
     }
 
     /**
-     * @param  array{teamwork_id: int, side: Side}  $source
+     * @param  array{teamwork_id: int, audience: AttachmentAudience}  $source
      */
     private function messages(Project $project, array $source, ImportedPeople $people): void
     {
@@ -83,18 +82,18 @@ class ImportTeamworkNotebooks
                 continue;
             }
 
-            $reader = $row['lockdown'] === null ? $source['side'] : null;
+            $readers = $row['lockdown'] === null ? $source['audience'] : AttachmentAudience::AdminsOnly;
             $replies = $this->site->all('message-replies')->filter(fn (array $reply): bool => ($reply['message']['id'] ?? null) === $row['id'] && $reply['status'] === 'active')
                 ->sortBy('createdAt')->values();
             $authorId = $row['author']['id'] ?? null;
 
-            $this->create('message', $row['id'], $project, $reader, $people, [
+            $this->create('message', $row['id'], $project, $readers, $people, [
                 'title' => $row['title'],
-                'body' => '<p><em>Message from '.e($people->nameFor($authorId, $reader)).', '.$this->date($row['createdAt']).'</em></p>'
+                'body' => '<p><em>Message from '.e($people->nameFor($authorId, $readers)).', '.$this->date($row['createdAt']).'</em></p>'
                     .$this->convert->html($row['body'])
                     .$this->discussion($replies->map(fn (array $reply): array => [
                         'personId' => $reply['author']['id'] ?? null, 'at' => $reply['createdAt'], 'html' => $reply['body'],
-                    ])->all(), $people, $reader),
+                    ])->all(), $people, $readers),
                 'authorId' => $authorId,
                 'createdAt' => $row['createdAt'],
                 'updatedAt' => $row['updatedAt'] ?? $row['createdAt'],
@@ -105,7 +104,7 @@ class ImportTeamworkNotebooks
     /**
      * One notebook lists a source's links, and another its private ones.
      *
-     * @param  array{teamwork_id: int, side: Side}  $source
+     * @param  array{teamwork_id: int, audience: AttachmentAudience}  $source
      */
     private function links(Project $project, array $source, ImportedPeople $people): void
     {
@@ -121,7 +120,7 @@ class ImportTeamworkNotebooks
                 return '<li>'.$label.(blank($link['description']) ? '' : ': '.e(strip_tags((string) $link['description']))).'</li>';
             });
 
-            $notebook = $this->create('link', (int) $first['id'], $project, $kind === 'private' ? null : $source['side'], $people, [
+            $notebook = $this->create('link', (int) $first['id'], $project, $kind === 'private' ? AttachmentAudience::AdminsOnly : $source['audience'], $people, [
                 'title' => $kind === 'private' ? 'Private links' : 'Links',
                 'body' => $this->convert->html('<ul>'.$items->implode('').'</ul>'),
                 'authorId' => (int) $first['created-by-userId'],
@@ -138,11 +137,11 @@ class ImportTeamworkNotebooks
     /**
      * Gather the comments on files that sit on no task, which have nowhere else to go.
      *
-     * @param  array{teamwork_id: int, side: Side}  $source
+     * @param  array{teamwork_id: int, audience: AttachmentAudience}  $source
      */
     private function fileComments(Project $project, array $source, ImportedPeople $people): void
     {
-        $this->gather('file-comment', 'Comments on files (Teamwork)', $project, $source['side'], $people, $this->site->where('comments', 'projectId', $source['teamwork_id'])
+        $this->gather('file-comment', 'Comments on files (Teamwork)', $project, $source['audience'], $people, $this->site->where('comments', 'projectId', $source['teamwork_id'])
             ->filter(fn (array $comment): bool => $comment['objectType'] === 'file' && ! $comment['isPrivate'] && ! $comment['deleted']
                 && $this->ledger->find('comment', $comment['id']) === null && $this->ledger->find('file-comment', $comment['id']) === null)->all());
     }
@@ -159,7 +158,7 @@ class ImportTeamworkNotebooks
                 && $this->ledger->find('private-comment', $comment['id']) === null
                 && ! ($comment['objectType'] === 'notebook' && $this->isPrivateNotebook($this->site->all('notebooks')[$comment['objectId']] ?? [])));
 
-        if ($this->gather('private-comment', 'Private comments (Teamwork)', $project, null, $people, $comments->all())) {
+        if ($this->gather('private-comment', 'Private comments (Teamwork)', $project, AttachmentAudience::AdminsOnly, $people, $comments->all())) {
             $this->report->note('Private comments moved to an Admins only notebook', "{$project->name}: {$comments->count()}");
         }
     }
@@ -170,7 +169,7 @@ class ImportTeamworkNotebooks
      * @param  array<int, array<string, mixed>>  $rows  the comments
      * @return bool whether there were any
      */
-    private function gather(string $type, string $title, Project $project, ?Side $reader, ImportedPeople $people, array $rows): bool
+    private function gather(string $type, string $title, Project $project, AttachmentAudience $readers, ImportedPeople $people, array $rows): bool
     {
         if ($rows === []) {
             return false;
@@ -178,9 +177,9 @@ class ImportTeamworkNotebooks
 
         $comments = collect($rows)->sortBy('postedDateTime')->values();
         $body = $comments->map(fn (array $comment): string => '<h3>'.$this->subject($comment).'</h3>'
-            .$this->entry($comment['postedByUserId'], $comment['postedDateTime'], $comment['htmlBody'] ?: $comment['body'], $people, $reader))->implode('');
+            .$this->entry($comment['postedByUserId'], $comment['postedDateTime'], $comment['htmlBody'] ?: $comment['body'], $people, $readers))->implode('');
 
-        $notebook = $this->create($type, $comments->firstOrFail()['id'], $project, $reader, $people, [
+        $notebook = $this->create($type, $comments->firstOrFail()['id'], $project, $readers, $people, [
             'title' => $title,
             'body' => $body,
             'authorId' => null,
@@ -215,15 +214,15 @@ class ImportTeamworkNotebooks
     /**
      * @param  array<int, array<string, mixed>>  $entries
      */
-    private function discussion(array $entries, ImportedPeople $people, ?Side $reader): string
+    private function discussion(array $entries, ImportedPeople $people, AttachmentAudience $readers): string
     {
         return $entries === [] ? '' : '<h2>Discussion</h2>'
-            .collect($entries)->map(fn (array $entry): string => $this->entry($entry['personId'], $entry['at'], $entry['html'], $people, $reader))->implode('');
+            .collect($entries)->map(fn (array $entry): string => $this->entry($entry['personId'], $entry['at'], $entry['html'], $people, $readers))->implode('');
     }
 
-    private function entry(?int $personId, string $at, ?string $html, ImportedPeople $people, ?Side $reader): string
+    private function entry(?int $personId, string $at, ?string $html, ImportedPeople $people, AttachmentAudience $readers): string
     {
-        return '<p><strong>'.e($people->nameFor($personId, $reader)).'</strong>, '.$this->date($at).'</p>'.$this->convert->html($html);
+        return '<p><strong>'.e($people->nameFor($personId, $readers)).'</strong>, '.$this->date($at).'</p>'.$this->convert->html($html);
     }
 
     private function date(string $at): string
@@ -242,11 +241,11 @@ class ImportTeamworkNotebooks
     }
 
     /**
-     * Create a notebook for one side, or for admins only when there is no reader.
+     * Create a notebook for those readers.
      *
      * @param  array{title: string, body: string, authorId: int|null, createdAt: string, updatedAt: string}  $data
      */
-    private function create(string $type, int $sourceId, Project $project, ?Side $reader, ImportedPeople $people, array $data): Notebook
+    private function create(string $type, int $sourceId, Project $project, AttachmentAudience $readers, ImportedPeople $people, array $data): Notebook
     {
         $author = $people->user($data['authorId']);
         $this->report->added($project->name, 'notebooks');
@@ -256,9 +255,9 @@ class ImportTeamworkNotebooks
             'title' => Str::limit(Str::squish($data['title']), 250) ?: 'Untitled',
             'body' => $data['body'],
             'body_text' => $this->sanitizeHtml->toPlainText($data['body']),
-            'audience' => $reader === null ? AttachmentAudience::AdminsOnly : AttachmentAudience::forSide($reader),
+            'audience' => $readers,
             // A notebook shows its author's name, so one its readers may not know is left to the owner.
-            'author_id' => $reader === null || $author->isAdmin() || $author->canSeeSide($reader) ? $author->id : $people->owner->id,
+            'author_id' => $people->isKnownTo($author, $readers) ? $author->id : $people->owner->id,
             'created_at' => Carbon::parse($data['createdAt']),
             'updated_at' => Carbon::parse($data['updatedAt']),
         ]);

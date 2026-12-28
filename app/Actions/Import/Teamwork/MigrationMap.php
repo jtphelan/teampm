@@ -3,6 +3,7 @@
 namespace App\Actions\Import\Teamwork;
 
 use App\Actions\Admin\Tags\TagPalette;
+use App\Enums\AttachmentAudience;
 use App\Enums\Side;
 use App\Enums\TaskStatus;
 use App\Enums\UserType;
@@ -43,9 +44,10 @@ class MigrationMap
     }
 
     /**
-     * The projects to create, each with its Teamwork sources: client sources first, so their lists come first.
+     * The projects to create, each with its Teamwork sources in the order the user gave them. A source is for clients,
+     * for subcontractors, or for both.
      *
-     * @return Collection<int, array{name: string, company: string, archived: bool, sources: list<array{teamwork_id: int, side: Side}>}>
+     * @return Collection<int, array{name: string, company: string, archived: bool, sources: list<array{teamwork_id: int, audience: AttachmentAudience}>}>
      */
     public function projects(): Collection
     {
@@ -54,8 +56,7 @@ class MigrationMap
             'company' => (string) $target['company'],
             'archived' => (bool) $target['archived'],
             'sources' => array_values($this->sources($target)
-                ->map(fn (array $source): array => ['teamwork_id' => (int) $source['teamwork_id'], 'side' => Side::from($source['side'])])
-                ->sortBy(fn (array $source): int => $source['side'] === Side::Client ? 0 : 1)->all()),
+                ->map(fn (array $source): array => ['teamwork_id' => (int) $source['teamwork_id'], 'audience' => AttachmentAudience::from($source['side'])])->all()),
         ])->values();
     }
 
@@ -139,8 +140,8 @@ class MigrationMap
             }
 
             foreach ($this->sources($target) as $source) {
-                if (Side::tryFrom((string) ($source['side'] ?? '')) === null) {
-                    $problems[] = "Project \"{$name}\": the side of {$source['teamwork_id']} must be client or subcontractor.";
+                if (! in_array(AttachmentAudience::tryFrom((string) ($source['side'] ?? '')), AttachmentAudience::forTasks(), true)) {
+                    $problems[] = "Project \"{$name}\": the side of {$source['teamwork_id']} must be client, subcontractor or both.";
                 }
             }
 

@@ -2,6 +2,7 @@
 
 namespace App\Actions\Import\Teamwork;
 
+use App\Enums\AttachmentAudience;
 use App\Enums\Side;
 use App\Models\User;
 
@@ -34,18 +35,26 @@ class ImportedPeople
     }
 
     /**
-     * Someone's name as the given side may read it, or their real name when only admins read it. Clients and
-     * subcontractors never learn each other's names.
+     * Someone's name as those readers may see it. Clients and subcontractors never learn each other's names, so text
+     * for both sides only names admins.
      */
-    public function nameFor(?int $personId, ?Side $reader): string
+    public function nameFor(?int $personId, AttachmentAudience $readers): string
     {
         $user = $this->user($personId);
 
-        if ($reader === null || $user->isAdmin() || $user->canSeeSide($reader)) {
+        if ($this->isKnownTo($user, $readers)) {
             return $this->formerName($personId) ?? $user->name;
         }
 
         return $user->isClient() ? 'Client' : 'Team';
+    }
+
+    /**
+     * Whether every one of those readers may know who the user is.
+     */
+    public function isKnownTo(User $user, AttachmentAudience $readers): bool
+    {
+        return $user->isAdmin() || array_all(Side::cases(), fn (Side $side): bool => ! $readers->includes($side) || $user->canSeeSide($side));
     }
 
     /**

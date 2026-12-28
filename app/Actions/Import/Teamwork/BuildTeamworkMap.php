@@ -19,6 +19,12 @@ class BuildTeamworkMap
     public const string FILE = 'mapping.json';
 
     /**
+     * The section of ideas. Its name says so because editing it does nothing: a merge is made by moving sources into one
+     * project.
+     */
+    public const string SUGGESTIONS = 'suggestions_only__edit_projects_to_merge';
+
+    /**
      * What an open task's tag says about its status. Teamwork itself only knows open and completed.
      *
      * @var array<string, TaskStatus>
@@ -60,7 +66,7 @@ class BuildTeamworkMap
             'people' => $people,
             'tags' => $this->tags($existing['tags'] ?? []),
             'status_rules' => $existing['status_rules'] ?? array_map(fn (TaskStatus $status): string => $status->value, self::STATUS_RULES),
-            'suggestions' => [
+            self::SUGGESTIONS => [
                 'merges' => $this->suggestedMerges($projects),
                 'task_pairs' => $this->suggestedTaskPairs($projects, $existing['task_pairs'] ?? []),
             ],

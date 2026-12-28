@@ -3,6 +3,7 @@
 namespace App\Actions\Import\Teamwork;
 
 use App\Actions\SanitizeHtml;
+use App\Enums\AttachmentAudience;
 use App\Enums\Side;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
@@ -22,8 +23,8 @@ use Illuminate\Support\Str;
  * Builds one TeamPM project from its Teamwork sources: members, lists, tasks, comments and time.
  *
  * It writes the records itself instead of going through the app's actions, which stamp the current time, refuse
- * deactivated authors, limit how fast comments are posted and send email. Each source belongs to one side: its lists and
- * tasks are hidden from the other, and its descriptions and admins' comments go on its own.
+ * deactivated authors, limit how fast comments are posted and send email. Each source is for one side or for both: its
+ * lists and tasks are hidden from a side it isn't for, and its descriptions and admins' comments go where it is for.
  */
 class ImportTeamworkProject
 {
@@ -45,7 +46,7 @@ class ImportTeamworkProject
     ) {}
 
     /**
-     * @param  array{name: string, company: string, archived: bool, sources: list<array{teamwork_id: int, side: Side}>}  $target
+     * @param  array{name: string, company: string, archived: bool, sources: list<array{teamwork_id: int, audience: AttachmentAudience}>}  $target
      * @param  array<int, int>  $tagIds  TeamPM tag ids by Teamwork tag id
      */
     public function handle(array $target, MigrationMap $map, ImportedPeople $people, array $tagIds): Project
@@ -56,16 +57,12 @@ class ImportTeamworkProject
         $rules = $map->statusRules();
         $inPairs = array_flip([...array_keys($pairs), ...array_values($pairs)]);
 
-        foreach ($target['sources'] as $source) {
-            $lists = $this->site->where('tasklists', 'projectId', $source['teamwork_id'])->sortBy([['displayOrder', 'asc'], ['id', 'asc']]);
+        foreach ($this->lists($target['sources']) as [$row, $audience]) {
+            $list = $this->taskList($project, $row, $audience);
 
-            foreach ($lists as $row) {
-                $list = $this->taskList($project, $row, $source['side']);
-
-                foreach ($this->inTreeOrder($this->site->where('tasks', 'tasklistId', $row['id'])) as $task) {
-                    if (! isset($inPairs[$task['id']])) {
-                        $this->task($project, $list, [[$task, $source['side']]], $people, $rules, $tagIds);
-                    }
+            foreach ($this->inTreeOrder($this->site->where('tasks', 'tasklistId', $row['id'])) as $task) {
+                if (! isset($inPairs[$task['id']])) {
+                    $this->task($project, $list, [[$task, $audience]], $people, $rules, $tagIds);
                 }
             }
         }
@@ -80,7 +77,7 @@ class ImportTeamworkProject
     }
 
     /**
-     * @param  array{name: string, company: string, archived: bool, sources: list<array{teamwork_id: int, side: Side}>}  $target
+     * @param  array{name: string, company: string, archived: bool, sources: list<array{teamwork_id: int, audience: AttachmentAudience}>}  $target
      */
     private function project(array $target, ImportedPeople $people): Project
     {
@@ -118,9 +115,29 @@ class ImportTeamworkProject
     }
 
     /**
+     * The sources' lists in the order their project shows them: source by source, but with every list that was finished
+     * in Teamwork after the ones still in use.
+     *
+     * @param  list<array{teamwork_id: int, audience: AttachmentAudience}>  $sources
+     * @return list<array{array<string, mixed>, AttachmentAudience}>
+     */
+    private function lists(array $sources): array
+    {
+        $lists = [];
+
+        foreach ($sources as $source) {
+            foreach ($this->site->where('tasklists', 'projectId', $source['teamwork_id'])->sortBy([['displayOrder', 'asc'], ['id', 'asc']]) as $row) {
+                $lists[] = [$row, $source['audience']];
+            }
+        }
+
+        return array_values(collect($lists)->sortBy(fn (array $list): int => ($list[0]['status'] ?? null) === 'completed' ? 1 : 0)->all());
+    }
+
+    /**
      * @param  array<string, mixed>  $row
      */
-    private function taskList(Project $project, array $row, Side $side): TaskList
+    private function taskList(Project $project, array $row, AttachmentAudience $audience): TaskList
     {
         $importedId = $this->ledger->find('tasklist', $row['id']);
 
@@ -135,8 +152,7 @@ class ImportTeamworkProject
             'name' => Str::limit($row['name'], 250),
             'description' => trim(strip_tags((string) $row['description'])) ?: null,
             'position' => $this->nextListPosition($project),
-            $side->opposite()->hiddenFlagColumn() => true,
-            ...($row['isPrivate'] ? [$side->hiddenFlagColumn() => true] : []),
+            ...$this->hiddenFlags($row['isPrivate'] ? [] : [$audience]),
             'created_at' => Carbon::parse($row['createdAt'] ?? 'now'),
             'updated_at' => Carbon::parse($row['updatedAt'] ?? 'now'),
         ]);
@@ -153,13 +169,13 @@ class ImportTeamworkProject
      * Create a task from one Teamwork task, or from a client and a subcontractor task that are the same work. Then add
      * whatever is missing from it: comments may have been posted since an earlier import.
      *
-     * @param  non-empty-list<array{array<string, mixed>, Side}>  $halves  each Teamwork task and its side, the client's first
+     * @param  non-empty-list<array{array<string, mixed>, AttachmentAudience}>  $halves  each Teamwork task and its side, the client's first
      * @param  array<string, TaskStatus>  $rules
      * @param  array<int, int>  $tagIds
      */
     private function task(Project $project, TaskList $list, array $halves, ImportedPeople $people, array $rules, array $tagIds): void
     {
-        [$main, $mainSide] = $halves[0];
+        $main = $halves[0][0];
         $importedId = $this->ledger->find('task', $main['id']);
 
         if ($importedId !== null) {
@@ -187,33 +203,52 @@ class ImportTeamworkProject
                 'updated_at' => Carbon::parse($main['updatedAt'] ?? $main['createdAt']),
             ];
 
-            foreach ($halves as [$half, $side]) {
-                $attributes[$side->descriptionColumn()] = $this->description($half, Str::length($title) > 252 ? $title : null);
+            foreach ($halves as [$half, $audience]) {
+                $description = $this->description($half, Str::length($title) > 252 ? $title : null);
+
+                foreach (Side::cases() as $side) {
+                    if ($audience->includes($side)) {
+                        $attributes[$side->descriptionColumn()] = $description;
+                    }
+                }
             }
 
-            if (count($halves) === 1) {
-                $attributes[$mainSide->opposite()->hiddenFlagColumn()] = true;
-            }
-
-            $this->ledger->create('task', $main['id'], $task, $attributes);
+            $this->ledger->create('task', $main['id'], $task, [...$attributes, ...$this->hiddenFlags(array_column($halves, 1))]);
             $this->report->added($project->name, 'tasks');
             $this->assign($project, $task, $halves, $people);
             $this->tag($task, $halves, $tagIds);
         }
 
-        foreach ($halves as [$half, $side]) {
+        foreach ($halves as [$half, $audience]) {
             if ($this->ledger->find('task', $half['id']) === null) {
                 $this->ledger->remember('task', $half['id'], $task);
             }
 
-            $this->comments($project, $task, $half, $side, $people);
+            $this->comments($project, $task, $half, $audience, $people);
         }
+    }
+
+    /**
+     * The hidden flags of something meant for those audiences: set for each side none of them includes.
+     *
+     * @param  array<int, AttachmentAudience>  $audiences
+     * @return array<string, bool>
+     */
+    private function hiddenFlags(array $audiences): array
+    {
+        $flags = [];
+
+        foreach (Side::cases() as $side) {
+            $flags[$side->hiddenFlagColumn()] = ! array_any($audiences, fn (AttachmentAudience $audience): bool => $audience->includes($side));
+        }
+
+        return $flags;
     }
 
     /**
      * Combine the client and subcontractor tasks the user paired, in a list both sides see.
      *
-     * @param  array{name: string, company: string, archived: bool, sources: list<array{teamwork_id: int, side: Side}>}  $target
+     * @param  array{name: string, company: string, archived: bool, sources: list<array{teamwork_id: int, audience: AttachmentAudience}>}  $target
      * @param  array<int, int>  $pairs  client task ids by subcontractor task id
      * @param  array<string, TaskStatus>  $rules
      * @param  array<int, int>  $tagIds
@@ -231,14 +266,14 @@ class ImportTeamworkProject
             }
 
             $list ??= $project->taskLists()->firstOrCreate(['name' => 'Shared tasks'], ['position' => $this->nextListPosition($project)]);
-            $this->task($project, $list, [[$client, Side::Client], [$this->site->all('tasks')[$subcontractorTaskId], Side::Subcontractor]], $people, $rules, $tagIds);
+            $this->task($project, $list, [[$client, AttachmentAudience::Client], [$this->site->all('tasks')[$subcontractorTaskId], AttachmentAudience::Subcontractor]], $people, $rules, $tagIds);
         }
     }
 
     /**
      * The most advanced status: completed when Teamwork says so, otherwise what the tags say.
      *
-     * @param  non-empty-list<array{array<string, mixed>, Side}>  $halves
+     * @param  non-empty-list<array{array<string, mixed>, AttachmentAudience}>  $halves
      * @param  array<string, TaskStatus>  $rules
      */
     private function status(array $halves, array $rules): TaskStatus
@@ -286,21 +321,21 @@ class ImportTeamworkProject
     /**
      * Assign the people who can still open the task.
      *
-     * @param  non-empty-list<array{array<string, mixed>, Side}>  $halves
+     * @param  non-empty-list<array{array<string, mixed>, AttachmentAudience}>  $halves
      */
     private function assign(Project $project, Task $task, array $halves, ImportedPeople $people): void
     {
         $memberIds = $project->members()->pluck('users.id');
         $userIds = [];
 
-        foreach ($halves as [$half, $side]) {
+        foreach ($halves as [$half, $audience]) {
             foreach ($half['assigneeUserIds'] ?? [] as $personId) {
                 $user = $people->user($personId);
 
-                if ($user->isActive() && $user->canSeeSide($side) && ($user->isAdmin() || $memberIds->contains($user->id))) {
+                if ($user->isActive() && array_any($user->visibleSides(), $audience->includes(...)) && ($user->isAdmin() || $memberIds->contains($user->id))) {
                     $userIds[$user->id] = true;
                 } elseif ($task->status !== TaskStatus::Completed) {
-                    $this->report->note('Open tasks that lost an assignee who no longer has access', "{$project->name}: {$task->title} (".$people->nameFor($personId, null).')');
+                    $this->report->note('Open tasks that lost an assignee who no longer has access', "{$project->name}: {$task->title} (".$people->nameFor($personId, AttachmentAudience::AdminsOnly).')');
                 }
             }
         }
@@ -311,7 +346,7 @@ class ImportTeamworkProject
     }
 
     /**
-     * @param  non-empty-list<array{array<string, mixed>, Side}>  $halves
+     * @param  non-empty-list<array{array<string, mixed>, AttachmentAudience}>  $halves
      * @param  array<int, int>  $tagIds
      */
     private function tag(Task $task, array $halves, array $tagIds): void
@@ -322,19 +357,36 @@ class ImportTeamworkProject
     }
 
     /**
-     * Add the comments on a Teamwork task, and on the files attached to it, each on its author's side. Private ones are
-     * left to ImportTeamworkNotebooks, which keeps them for admins.
+     * Add the comments on a Teamwork task, and on the files attached to it, each on its author's side. An admin's go
+     * where the source is for; when that is both, with the last person who isn't an admin, or the first to follow. When
+     * nobody else took part they stay with subcontractors: showing a client too much is the costlier mistake.
+     *
+     * Private comments are left to ImportTeamworkNotebooks, which keeps them for admins.
      *
      * @param  array<string, mixed>  $row
      */
-    private function comments(Project $project, Task $task, array $row, Side $side, ImportedPeople $people): void
+    private function comments(Project $project, Task $task, array $row, AttachmentAudience $audience, ImportedPeople $people): void
     {
         $comments = collect($this->site->commentsOn('task', $row['id']));
         $fileIds = $comments->flatMap(fn (array $comment): array => $comment['fileIds'] ?? [])->concat(array_column($row['attachments'] ?? [], 'id'))->unique();
         $onFiles = $fileIds->flatMap(fn (int $fileId): array => $this->site->commentsOn('file', $fileId));
 
-        foreach ($comments->concat($onFiles) as $comment) {
-            if ($comment['isPrivate'] || $this->ledger->find('comment', $comment['id']) !== null) {
+        $comments = $comments->concat($onFiles)->sortBy([['postedDateTime', 'asc'], ['id', 'asc']])->reject(fn (array $comment): bool => $comment['isPrivate']);
+        $firstOther = $comments->first(fn (array $comment): bool => ! $people->user($comment['postedByUserId'])->isAdmin());
+        $adminSide = match ($audience) {
+            AttachmentAudience::Client => Side::Client,
+            AttachmentAudience::Both => $firstOther === null ? Side::Subcontractor : $people->sideOf($firstOther['postedByUserId'], Side::Subcontractor),
+            default => Side::Subcontractor,
+        };
+
+        foreach ($comments as $comment) {
+            $side = $people->sideOf($comment['postedByUserId'], $adminSide);
+
+            if ($audience === AttachmentAudience::Both) {
+                $adminSide = $side;
+            }
+
+            if ($this->ledger->find('comment', $comment['id']) !== null) {
                 continue;
             }
 
@@ -357,7 +409,7 @@ class ImportTeamworkProject
             $this->ledger->create('comment', $comment['id'], new Comment, [
                 'task_id' => $task->id,
                 'author_id' => $people->user($comment['postedByUserId'])->id,
-                'side' => $people->sideOf($comment['postedByUserId'], $side),
+                'side' => $side,
                 'body' => $body,
                 'body_text' => $this->sanitizeHtml->toPlainText($body),
                 'edited_at' => $editedAt->greaterThan($postedAt) ? $editedAt : null,

@@ -48,7 +48,7 @@ class ImportTeamwork
 
         try {
             [$people, $tagIds] = $this->transaction(fn (): array => [$this->importPeople->handle($map), $this->tags($map)]);
-            $sides = [];
+            $audiences = [];
 
             foreach ($map->projects() as $target) {
                 if ($only !== [] && ! in_array($target['name'], $only, true)) {
@@ -56,7 +56,7 @@ class ImportTeamwork
                 }
 
                 $progress($target['name']);
-                $sides += array_column($target['sources'], 'side', 'teamwork_id');
+                $audiences += array_column($target['sources'], 'audience', 'teamwork_id');
 
                 $this->transaction(function () use ($target, $map, $people, $tagIds): void {
                     $project = $this->importProject->handle($target, $map, $people, $tagIds);
@@ -71,7 +71,7 @@ class ImportTeamwork
             }
 
             if (! $dryRun) {
-                $this->importFiles->handle($sides, $people);
+                $this->importFiles->handle($audiences, $people);
             }
         } finally {
             if ($dryRun) {

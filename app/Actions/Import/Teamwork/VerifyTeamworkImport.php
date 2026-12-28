@@ -40,7 +40,7 @@ class VerifyTeamworkImport
                     $problems[] = "{$target['name']}: {$problem}";
                 }
 
-                array_push($problems, ...array_map(fn (string $problem): string => "{$target['name']}: {$problem}", $this->sideLeaks($source['teamwork_id'], $source['side'], $map)));
+                array_push($problems, ...array_map(fn (string $problem): string => "{$target['name']}: {$problem}", $this->sideLeaks($source['teamwork_id'], $source['audience'], $map)));
             }
 
             $rows[] = $row;
@@ -102,26 +102,29 @@ class VerifyTeamworkImport
     }
 
     /**
-     * Records of a source the other side could open: its tasks must be hidden from them and hold nothing on their side
-     * but what they wrote themselves.
+     * Records of a source that a side it isn't for could open: its tasks must be hidden from them and hold nothing on
+     * their side but what they wrote themselves. On any side, one side's words must never be shown as the other's.
      *
      * @return list<string>
      */
-    private function sideLeaks(int $sourceId, Side $side, MigrationMap $map): array
+    private function sideLeaks(int $sourceId, AttachmentAudience $audience, MigrationMap $map): array
     {
-        $other = $side->opposite();
         $paired = [...array_keys($map->taskPairs()), ...array_values($map->taskPairs())];
         $ids = $this->tasks($sourceId)->keys()->diff($paired)->map(fn (int $id): ?int => $this->ledger->find('task', $id))->filter();
         $problems = [];
 
-        foreach ($ids->chunk(500) as $chunk) {
-            $open = Task::query()->whereKey($chunk->all())->where($other->hiddenFlagColumn(), false)->count();
-            $described = Task::query()->whereKey($chunk->all())->whereNotNull($other->descriptionColumn())->count();
-            $misplaced = Comment::query()->whereIn('task_id', $chunk->all())->where('side', $other)
-                ->whereHas('author', fn ($author) => $author->where('type', '!=', $other->value))->count();
+        foreach (Side::cases() as $side) {
+            $isForThem = $audience->includes($side);
 
-            if ($open + $described + $misplaced > 0) {
-                $problems[] = "{$open} tasks aren't hidden from the {$other->value} side, {$described} have a description there and {$misplaced} comments there are by someone else";
+            foreach ($ids->chunk(500) as $chunk) {
+                $open = $isForThem ? 0 : Task::query()->whereKey($chunk->all())->where($side->hiddenFlagColumn(), false)->count();
+                $described = $isForThem ? 0 : Task::query()->whereKey($chunk->all())->whereNotNull($side->descriptionColumn())->count();
+                $misplaced = Comment::query()->whereIn('task_id', $chunk->all())->where('side', $side)
+                    ->whereHas('author', fn ($author) => $isForThem ? $author->where('type', $side->opposite()->value) : $author->where('type', '!=', $side->value))->count();
+
+                if ($open + $described + $misplaced > 0) {
+                    $problems[] = "{$open} tasks aren't hidden from the {$side->value} side, {$described} have a description there and {$misplaced} comments there are by someone else";
+                }
             }
         }
 

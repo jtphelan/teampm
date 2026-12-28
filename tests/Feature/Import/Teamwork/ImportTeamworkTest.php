@@ -75,8 +75,8 @@ class ImportTeamworkTest extends TestCase
         $this->stageSite();
         $this->map = [
             'projects' => [['name' => 'Acme', 'company' => 'Acme Inc', 'archived' => false, 'sources' => [
-                ['teamwork_id' => 20, 'side' => 'subcontractor'],
                 ['teamwork_id' => 10, 'side' => 'client'],
+                ['teamwork_id' => 20, 'side' => 'subcontractor'],
             ]]],
             'skip_projects' => [['teamwork_id' => 30]],
             'task_pairs' => [],
@@ -182,6 +182,44 @@ class ImportTeamworkTest extends TestCase
         $this->assertSame(AttachmentAudience::Client, $notebook->audience);
         $this->assertStringContainsString('File: project.pdf', $notebook->body_text);
         $this->assertStringContainsString('Signed copy', $notebook->body_text);
+    }
+
+    public function test_a_source_for_both_sides_splits_each_conversation_by_who_was_in_it(): void
+    {
+        $this->map['projects'][0]['sources'][1]['side'] = 'both';
+        $at = fn (int $minute): string => sprintf('2024-05-02T10:%02d:00Z', $minute);
+        $this->stage('comments', [
+            $this->comment(50, 20, 201, self::AVERY, 'Opening note', $at(0)),
+            $this->comment(51, 20, 201, self::CASEY, 'Client question', $at(1)),
+            $this->comment(52, 20, 201, self::AVERY, 'Answer to client', $at(2)),
+            $this->comment(53, 20, 201, self::SAM, 'Sub question', $at(3)),
+            $this->comment(54, 20, 201, self::AVERY, 'Answer to sub', $at(4)),
+            $this->comment(55, 20, 202, self::AVERY, 'Talking to myself', $at(5)),
+        ]);
+
+        $this->import();
+
+        $footer = $this->task('Build the footer');
+        $this->assertFalse($footer->hidden_from_clients || $footer->hidden_from_subcontractors);
+        $header = $this->task('Build the header');
+        $this->assertNotNull($header->client_description);
+        $this->assertSame($header->client_description, $header->subcontractor_description);
+        $on = fn (Side $side): array => Comment::query()->where('side', $side)->orderBy('created_at')->pluck('body_text')->all();
+        $this->assertSame(['Opening note', 'Client question', 'Answer to client'], $on(Side::Client));
+        $this->assertSame(['Sub question', 'Answer to sub', 'Talking to myself'], $on(Side::Subcontractor));
+        $this->assertSame(AttachmentAudience::Both, Notebook::query()->where('title', 'Links')->sole()->audience);
+        $this->assertSame('Avery Admin', Notebook::query()->with('author')->where('title', 'Deploy steps')->sole()->author->name, 'Clients would learn the subcontractor’s name.');
+        $this->assertSame(AttachmentAudience::AdminsOnly, Notebook::query()->where('title', 'Server access')->sole()->audience);
+        $this->artisan('teamwork:verify')->assertSuccessful();
+    }
+
+    public function test_lists_finished_in_teamwork_come_last(): void
+    {
+        $this->stage('tasklists', array_map(fn (array $list): array => [...$list, 'status' => $list['id'] === 11 ? 'completed' : 'new'], app(TeamworkStaging::class)->rows('tasklists')));
+
+        $this->import();
+
+        $this->assertSame(['Build', 'Website'], TaskList::query()->whereIn('name', ['Build', 'Website'])->orderBy('position')->pluck('name')->all());
     }
 
     public function test_private_things_are_for_admins_only(): void

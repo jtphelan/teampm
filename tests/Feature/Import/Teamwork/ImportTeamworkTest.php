@@ -12,6 +12,7 @@ use App\Enums\AttachmentAudience;
 use App\Enums\Side;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
+use App\Models\Activity;
 use App\Models\Attachment;
 use App\Models\Comment;
 use App\Models\Notebook;
@@ -305,6 +306,20 @@ class ImportTeamworkTest extends TestCase
         $this->assertSame(0, DB::table('comment_recipients')->count());
         $this->assertSame(0, DB::table('jobs')->count());
         $this->assertSame(0, DB::table('password_reset_tokens')->count());
+    }
+
+    public function test_old_work_never_shows_up_as_new_activity(): void
+    {
+        $this->import(expectedOutput: 'Files not downloaded yet');
+
+        foreach ([1, 2, 3, 4, 5] as $fileId) {
+            $this->download(ImportTeamworkFiles::filePath($fileId), "file {$fileId}");
+        }
+
+        $this->import();
+
+        $this->assertSame(5, Attachment::query()->count());
+        $this->assertSame(0, Activity::query()->count());
     }
 
     public function test_an_existing_account_with_the_same_address_is_used(): void

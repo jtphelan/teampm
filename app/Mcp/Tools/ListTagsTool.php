@@ -41,15 +41,20 @@ class ListTagsTool extends TeamPmTool
             }
         };
 
-        $tags = Tag::query()
-            ->usableBy($actor)
-            ->when($search !== '', fn (Builder $query) => $query->whereContains('name', $search))
-            ->when($project !== null, fn (Builder $query) => $query->withCount([
+        $query = Tag::query()->usableBy($actor)->orderBy('name');
+
+        if ($search !== '') {
+            $query->whereContains('name', $search);
+        }
+
+        if ($project !== null) {
+            $query->withCount([
                 'tasks as project_tasks_count' => fn (Builder $tasks) => $projectTasks($tasks, false),
                 'tasks as project_open_tasks_count' => fn (Builder $tasks) => $projectTasks($tasks, true),
-            ]))
-            ->orderBy('name')
-            ->get();
+            ]);
+        }
+
+        $tags = $query->get();
 
         return Response::structured([
             'tags' => $tags->map(fn (Tag $tag): array => array_filter([

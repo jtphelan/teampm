@@ -9,6 +9,7 @@ use App\Models\Attachment;
 use App\Models\Comment;
 use App\Models\Project;
 use App\Models\Task;
+use App\Models\TaskList;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -50,6 +51,7 @@ class TaskFilesTest extends TestCase
         $this->file($task, AttachmentAudience::Client, 'CLIENT-FILE.pdf');
         $this->file($task, AttachmentAudience::Subcontractor, 'SUB-SECRET-FILE.pdf');
         $this->file($task, AttachmentAudience::Both, 'SHARED-FILE.pdf');
+        $this->file($task, AttachmentAudience::AdminsOnly, 'ADMINS-ONLY-FILE.pdf');
         $comment = Comment::factory()->for($task)->create(['side' => $type === UserType::Client ? Side::Client : Side::Subcontractor]);
         Attachment::factory()->forComment($comment)->create(['original_name' => 'COMMENT-FILE.pdf']);
 
@@ -59,6 +61,9 @@ class TaskFilesTest extends TestCase
             ->assertSee('SHARED-FILE.pdf')
             ->assertDontSee($otherFile)
             ->assertDontSee('COMMENT-FILE.pdf')
+            ->assertDontSee('ADMINS-ONLY-FILE.pdf')
+            ->assertDontSee('Admins only')
+            ->assertSet('suggestedAudience', '')
             ->assertDontSeeHtml('data-audience=');
         $this->assertStringNotContainsString($otherFile, (string) json_encode($files->snapshot));
     }
@@ -147,6 +152,76 @@ class TaskFilesTest extends TestCase
         $files->assertHasErrors('uploads.0')->assertDontSee('kilobytes');
         $this->assertSame(1, substr_count($files->html(), 'Each file must be 25 MB or smaller.'));
         $this->assertSame(0, Attachment::query()->count());
+    }
+
+    /**
+     * @return array<string, array{array<string, bool>, array<string, bool>, string}>
+     */
+    public static function suggestedAudiences(): array
+    {
+        $noClients = ['hidden_from_clients' => true];
+        $noSubs = ['hidden_from_subcontractors' => true];
+
+        return [
+            'both sides see it' => [[], [], ''],
+            'hidden from subcontractors' => [$noSubs, [], 'client'],
+            'hidden from clients' => [$noClients, [], 'subcontractor'],
+            'hidden from both' => [[...$noClients, ...$noSubs], [], 'admins'],
+            'list hidden from clients' => [[], $noClients, 'subcontractor'],
+            'task and list hidden from different sides' => [$noSubs, $noClients, 'admins'],
+        ];
+    }
+
+    /**
+     * @param  array<string, bool>  $taskFlags
+     * @param  array<string, bool>  $listFlags
+     */
+    #[DataProvider('suggestedAudiences')]
+    public function test_an_admins_upload_starts_at_the_audience_that_sees_the_task(array $taskFlags, array $listFlags, string $expected): void
+    {
+        $task = Task::factory()->for(TaskList::factory()->create($listFlags))->create($taskFlags);
+
+        Livewire::actingAs(User::factory()->admin()->create())->test('attachments.task-files', ['task' => $task])
+            ->assertSet('audience', $expected);
+    }
+
+    public function test_the_suggested_audience_follows_the_hidden_flags_but_keeps_a_picked_one_otherwise(): void
+    {
+        $task = $this->taskIn(Project::factory()->create());
+        $files = Livewire::actingAs(User::factory()->admin()->create())->test('attachments.task-files', ['task' => $task])
+            ->set('audience', 'both')
+            ->dispatch('task-updated', taskId: $task->id)
+            ->assertSet('audience', 'both');
+
+        $task->update(['hidden_from_clients' => true]);
+
+        $files->dispatch('task-updated', taskId: $task->id)->assertSet('audience', 'subcontractor');
+    }
+
+    public function test_admin_uploads_a_file_for_admins_only(): void
+    {
+        $task = $this->taskIn(Project::factory()->create());
+
+        Livewire::actingAs(User::factory()->admin()->create())->test('attachments.task-files', ['task' => $task])
+            ->set('uploads', [UploadedFile::fake()->create('margin.pdf', 10, 'application/pdf')])
+            ->set('audience', 'admins')
+            ->call('save')
+            ->assertHasNoErrors()
+            ->assertSeeHtml('data-audience="admins"');
+
+        $this->assertSame(AttachmentAudience::AdminsOnly, Attachment::query()->sole()->audience);
+    }
+
+    public function test_a_pending_upload_can_be_removed_with_a_call_livewires_javascript_does_not_take_over(): void
+    {
+        $project = Project::factory()->create();
+
+        Livewire::actingAs($this->userOfType(UserType::Client, $project))->test('attachments.task-files', ['task' => $this->taskIn($project)])
+            ->set('uploads', [UploadedFile::fake()->create('oops.txt', 3, 'text/plain')])
+            ->assertDontSeeHtml('wire:click="removeUpload(')
+            ->assertSeeHtml('wire:click="removePendingUpload(0)"')
+            ->call('removePendingUpload', 0)
+            ->assertSet('uploads', []);
     }
 
     public function test_saving_without_files_is_rejected(): void

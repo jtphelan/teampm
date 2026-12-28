@@ -841,20 +841,22 @@ new class extends Component
                     $hasMoreCompleted = $columnStatus === App\Enums\TaskStatus::Completed && $column['count'] > $column['tasks']->count();
                 @endphp
 
-                <flux:kanban.column class="h-full w-full! max-w-none! dark:bg-zinc-900/50" wire:key="board-column-{{ $columnStatus->value }}" data-board-column="{{ $columnStatus->value }}">
-                    <flux:kanban.column.header>
+                <flux:kanban.column class="flex h-full w-full! max-w-none! flex-col dark:bg-zinc-900/50" wire:key="board-column-{{ $columnStatus->value }}" data-board-column="{{ $columnStatus->value }}">
+                    {{-- While a card is dragged the header lets it through to the cards area, which reaches up behind it. --}}
+                    <flux:kanban.column.header class="relative z-10 in-[.sorting]:pointer-events-none">
                         <flux:heading>{{ $columnStatus->label() }}</flux:heading>
 
                         <flux:badge size="sm" :title="trans_choice(':count task|:count tasks', $column['count'], ['count' => $column['count']])"><span data-test="board-count-{{ $columnStatus->value }}">{{ $column['count'] }}</span></flux:badge>
                     </flux:kanban.column.header>
 
-                    <div class="relative">
+                    {{-- Only the cards area takes drops, so it fills the whole column, however few cards it holds. --}}
+                    <div class="relative -mt-12 flex-1">
                         <flux:kanban.column.cards
                             :wire:sort="$isSortable ? 'moveTaskOnBoard' : null"
                             :wire:sort:group="$isSortable ? 'board' : null"
                             :wire:sort:group-id="$isSortable ? $columnStatus->value : null"
                             :wire:sort:config="$isSortable ? $boardSortConfig : null"
-                            class="min-h-16"
+                            class="h-full min-h-64 pt-12!"
                             data-test="board-cards-{{ $columnStatus->value }}"
                         >
                             @foreach ($column['tasks'] as $boardTask)
@@ -876,7 +878,7 @@ new class extends Component
                         </flux:kanban.column.cards>
 
                         @if ($column['tasks']->isEmpty())
-                            <div class="pointer-events-none absolute inset-0 grid place-items-center px-2 pb-2">
+                            <div class="pointer-events-none absolute inset-0 grid place-items-center px-2 pt-12 pb-2">
                                 <flux:text size="sm">{{ $this->isFiltered ? __('No tasks match these filters.') : __('No tasks.') }}</flux:text>
                             </div>
                         @endif
@@ -1106,6 +1108,6 @@ new class extends Component
         <livewire:projects.new-task :project="$project" wire:key="new-task" />
     @endif
 
-    {{-- A fixed key: a generated one differs between the first render and later ones, which re-mounted the flyout. --}}
+    {{-- A fixed key: a generated one differs between page load and updates, which would rebuild the flyout and lose drafts. --}}
     <livewire:tasks.panel :project="$project" :task-id="$task?->id" wire:key="task-panel" />
 </div>

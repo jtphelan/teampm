@@ -76,6 +76,7 @@ new class extends Component
 
     /**
      * The project's clients and subcontractors. Admins only have membership rows for their stars, so they are left out.
+     * Each carries how many of the project's tasks they are assigned to, which removing them warns about.
      *
      * @return Collection<int, User>
      */
@@ -84,6 +85,7 @@ new class extends Component
     {
         return $this->project->members()
             ->where('users.type', '!=', UserType::Admin->value)
+            ->withCount(['assignedTasks as project_tasks_count' => fn (Builder $tasks) => $tasks->where('tasks.project_id', $this->project->id)])
             ->orderBy('users.type')
             ->orderBy('users.name')
             ->get();
@@ -302,7 +304,7 @@ new class extends Component
                             variant="ghost"
                             icon="x-mark"
                             wire:click="removeMember({{ $member->id }})"
-                            wire:confirm="{{ __('Remove :name from this project? They will be unassigned from its tasks.', ['name' => $member->name]) }}"
+                            wire:confirm="{{ trans_choice('{0} :name isn’t assigned to any tasks in this project. Are you sure you want to remove them?|{1} :name is assigned to 1 task in this project and will be unassigned from it. Are you sure you want to proceed?|[2,*] :name is assigned to :count tasks in this project and will be unassigned from all of them. Are you sure you want to proceed?', $member->project_tasks_count, ['name' => $member->name]) }}"
                             :aria-label="__('Remove :name', ['name' => $member->name])"
                         />
                     </li>

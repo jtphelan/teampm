@@ -43,8 +43,7 @@ class AttachmentPolicy
     }
 
     /**
-     * Admins may upload for any task audience, including both sides; everyone else only for their own side. Task files
-     * are never Admins only.
+     * Admins may upload for any audience, including both sides and Admins only; everyone else only for their own side.
      */
     public function create(User $user, Task $task, AttachmentAudience $audience): Response
     {
@@ -52,10 +51,6 @@ class AttachmentPolicy
 
         if ($view->denied()) {
             return $view;
-        }
-
-        if (! in_array($audience, AttachmentAudience::forTasks(), true)) {
-            return Response::deny();
         }
 
         if (! in_array($audience, AttachmentAudience::visibleTo($user), true)) {

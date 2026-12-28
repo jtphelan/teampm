@@ -85,7 +85,7 @@ new #[Layout('layouts::auth'), Title('Confirm your request')] class extends Comp
 
         <flux:error name="submission" />
 
-        <div class="flex flex-col gap-3 rounded-lg border border-zinc-200 p-4 text-sm dark:border-zinc-700" data-test="submission-summary">
+        <div class="flex min-w-0 flex-col gap-3 rounded-lg border border-zinc-200 p-4 text-sm wrap-anywhere dark:border-zinc-700" data-test="submission-summary">
             <div>
                 <flux:text class="text-xs">{{ __('Request') }}</flux:text>
                 <flux:heading>{{ $this->submission->title }}</flux:heading>
@@ -99,9 +99,9 @@ new #[Layout('layouts::auth'), Title('Confirm your request')] class extends Comp
             @if (($this->submission->files ?? []) !== [])
                 <div>
                     <flux:text class="text-xs">{{ __('Files') }}</flux:text>
-                    <ul class="list-inside list-disc">
+                    <ul class="list-disc space-y-1 ps-4 marker:text-zinc-400">
                         @foreach ($this->submission->files as $file)
-                            <li wire:key="held-file-{{ $loop->index }}"><flux:text class="inline">{{ $file['name'] }}</flux:text></li>
+                            <li wire:key="held-file-{{ $loop->index }}"><flux:text>{{ $file['name'] }}</flux:text></li>
                         @endforeach
                     </ul>
                 </div>

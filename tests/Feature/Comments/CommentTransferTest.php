@@ -195,6 +195,21 @@ class CommentTransferTest extends TestCase
             ->assertDontSee('Files from the original comment');
     }
 
+    public function test_starting_a_transfer_drops_mentions_of_people_on_the_source_side(): void
+    {
+        $project = Project::factory()->create();
+        $task = $this->taskIn($project);
+        $author = $this->clientAuthor($project);
+        $source = $this->sourceComment($task, Side::Client, $author);
+        $source->update(['body' => '<p>@Casey Clientname, please make the logo bigger</p>']);
+
+        Livewire::actingAs(User::factory()->admin()->create())->test('comments.thread', ['task' => $task])
+            ->call('startTransfer', $source->id)
+            ->assertSet('body', '<p>please make the logo bigger</p>');
+
+        $this->assertStringContainsString('@Casey Clientname', $source->fresh()->body);
+    }
+
     public function test_switching_back_to_the_source_sides_tab_cancels_the_transfer(): void
     {
         $project = Project::factory()->create();

@@ -144,6 +144,21 @@ class ProjectSettingsManagementTest extends TestCase
         $this->assertSame(0, $task->assignees()->count());
     }
 
+    public function test_removing_a_member_warns_how_many_of_the_projects_tasks_they_lose(): void
+    {
+        $project = Project::factory()->create();
+        $list = TaskList::factory()->for($project)->create();
+        $busy = User::factory()->subcontractor()->create(['name' => 'Busy Sub']);
+        $idle = User::factory()->subcontractor()->create(['name' => 'Idle Sub']);
+        $project->members()->attach([$busy->id, $idle->id]);
+        $busy->assignedTasks()->attach(Task::factory()->count(2)->for($list)->create());
+        $busy->assignedTasks()->attach(Task::factory()->create());
+
+        $this->settingsPage($project)
+            ->assertSee('Busy Sub is assigned to 2 tasks in this project')
+            ->assertSee('Idle Sub isn’t assigned to any tasks in this project');
+    }
+
     public function test_starred_admins_are_not_listed_as_members(): void
     {
         $project = Project::factory()->create();

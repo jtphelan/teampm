@@ -2,6 +2,7 @@
 
 namespace App\Enums;
 
+use App\Models\Task;
 use App\Models\User;
 
 enum AttachmentAudience: string
@@ -11,7 +12,7 @@ enum AttachmentAudience: string
     case Both = 'both';
 
     /**
-     * Project files, notebooks and activities only: visible to admins and nobody else. Never used for task files.
+     * Visible to admins and nobody else: task files, project files, notebooks and activities.
      */
     case AdminsOnly = 'admins';
 
@@ -50,13 +51,31 @@ enum AttachmentAudience: string
     }
 
     /**
-     * The audiences a task file may have: every one except Admins only.
+     * The audiences a Teamwork project may be imported for (MigrationMap): every one except Admins only.
      *
      * @return list<self>
      */
-    public static function forTasks(): array
+    public static function forImportSources(): array
     {
         return [self::Client, self::Subcontractor, self::Both];
+    }
+
+    /**
+     * The audience that fits who can see the task, its list's hidden flags included: the one side that sees it, or
+     * Admins only when neither does. Null when both sides see it, because then the uploader has to choose.
+     */
+    public static function suggestedFor(Task $task): ?self
+    {
+        $list = $task->taskList;
+        $clientsSeeIt = ! $task->hidden_from_clients && ! $list->hidden_from_clients;
+        $subcontractorsSeeIt = ! $task->hidden_from_subcontractors && ! $list->hidden_from_subcontractors;
+
+        return match (true) {
+            $clientsSeeIt && $subcontractorsSeeIt => null,
+            $clientsSeeIt => self::Client,
+            $subcontractorsSeeIt => self::Subcontractor,
+            default => self::AdminsOnly,
+        };
     }
 
     /**

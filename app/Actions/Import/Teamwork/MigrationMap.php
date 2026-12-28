@@ -140,7 +140,7 @@ class MigrationMap
             }
 
             foreach ($this->sources($target) as $source) {
-                if (! in_array(AttachmentAudience::tryFrom((string) ($source['side'] ?? '')), AttachmentAudience::forTasks(), true)) {
+                if (! in_array(AttachmentAudience::tryFrom((string) ($source['side'] ?? '')), AttachmentAudience::forImportSources(), true)) {
                     $problems[] = "Project \"{$name}\": the side of {$source['teamwork_id']} must be client, subcontractor or both.";
                 }
             }

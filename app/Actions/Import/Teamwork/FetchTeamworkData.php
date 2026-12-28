@@ -11,8 +11,9 @@ use Illuminate\Http\Client\RequestException;
 class FetchTeamworkData
 {
     /**
-     * The v3 listings to copy, by resource: the listing's path and key, and its filters. Archived projects and completed
-     * tasks are left out of Teamwork's listings unless asked for.
+     * The v3 listings to copy, by resource: the listing's path and key, and its filters. Teamwork leaves archived
+     * projects, completed tasks and (separately) every task in a completed list out of its listings, and out of their
+     * totals, unless asked for.
      *
      * @var array<string, array{path: string, key: string, query: array<string, string>}>
      */
@@ -28,6 +29,7 @@ class FetchTeamworkData
         'tasks' => ['path' => 'tasks', 'key' => 'tasks', 'query' => [
             'includeArchivedProjects' => 'true',
             'includeCompletedTasks' => 'true',
+            'showCompletedLists' => 'true',
             'include' => 'attachments',
         ]],
         'comments' => ['path' => 'comments', 'key' => 'comments', 'query' => ['includeArchivedProjects' => 'true']],
@@ -57,6 +59,26 @@ class FetchTeamworkData
 
         $this->stage('members', $fresh, $report, fn (): array => [$this->members(), null]);
         $this->stage('links', $fresh, $report, fn (): array => [$this->links(), null]);
+    }
+
+    /**
+     * How many staged comments and time entries belong to a task that isn't staged. Teamwork's totals can't show this:
+     * they leave out whatever the listing does.
+     *
+     * @return array{comments: int, timelogs: int, tasks: int}
+     */
+    public function orphans(): array
+    {
+        $known = array_flip(array_column($this->staging->rows('tasks'), 'id'));
+        $missing = fn (array $taskIds): array => array_filter($taskIds, fn (int $taskId): bool => $taskId !== 0 && ! isset($known[$taskId]));
+
+        $comments = $missing(array_map(
+            fn (array $comment): int => $comment['objectType'] === 'task' ? (int) $comment['objectId'] : 0,
+            $this->staging->rows('comments'),
+        ));
+        $timelogs = $missing(array_map(fn (array $timelog): int => (int) ($timelog['taskId'] ?? 0), $this->staging->rows('timelogs')));
+
+        return ['comments' => count($comments), 'timelogs' => count($timelogs), 'tasks' => count(array_unique([...$comments, ...$timelogs]))];
     }
 
     /**

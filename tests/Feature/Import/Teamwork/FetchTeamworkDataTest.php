@@ -47,7 +47,23 @@ class FetchTeamworkDataTest extends TestCase
         Http::assertSent(fn (Request $request): bool => $request->method() === 'GET');
         Http::assertNotSent(fn (Request $request): bool => $request->method() !== 'GET');
         Http::assertSent(fn (Request $request): bool => str_contains($request->url(), '/tasks.json')
-            && $request['includeCompletedTasks'] === 'true' && $request['includeArchivedProjects'] === 'true');
+            && $request['includeCompletedTasks'] === 'true' && $request['includeArchivedProjects'] === 'true'
+            && $request['showCompletedLists'] === 'true');
+    }
+
+    public function test_it_warns_when_comments_or_time_belong_to_tasks_that_were_not_returned(): void
+    {
+        $this->fakeSite();
+        $this->artisan('teamwork:fetch')->doesntExpectOutputToContain('returned')->assertSuccessful();
+
+        app(TeamworkStaging::class)->put('comments', [
+            ['id' => 1, 'objectType' => 'task', 'objectId' => 1],
+            ['id' => 2, 'objectType' => 'task', 'objectId' => 99],
+            ['id' => 3, 'objectType' => 'notebook', 'objectId' => 98],
+        ]);
+        app(TeamworkStaging::class)->put('timelogs', [['id' => 1, 'taskId' => 99], ['id' => 2, 'taskId' => null]]);
+
+        $this->artisan('teamwork:fetch')->expectsOutputToContain('1 comments and 1 time entries belong to 1 tasks')->assertSuccessful();
     }
 
     public function test_a_second_run_asks_teamwork_for_nothing_unless_fresh(): void

@@ -2,6 +2,7 @@
 
 namespace App\Actions\TaskLists;
 
+use App\Actions\Activity\RecordActivity;
 use App\Actions\TaskLists\Concerns\InteractsWithTaskListFields;
 use App\Actions\Tasks\UnassignHiddenAssignees;
 use App\Models\TaskList;
@@ -17,7 +18,10 @@ class UpdateTaskList
 {
     use InteractsWithTaskListFields;
 
-    public function __construct(private UnassignHiddenAssignees $unassignHiddenAssignees) {}
+    public function __construct(
+        private UnassignHiddenAssignees $unassignHiddenAssignees,
+        private RecordActivity $recordActivity,
+    ) {}
 
     /**
      * Change a list's name, description or hidden flags, returning each field that actually changed with its previous
@@ -53,7 +57,7 @@ class UpdateTaskList
             return [];
         }
 
-        DB::transaction(function () use ($list, $diff): void {
+        DB::transaction(function () use ($actor, $list, $diff): void {
             foreach ($diff as $field => $change) {
                 $list->setAttribute($field, $change['to']);
             }
@@ -66,6 +70,8 @@ class UpdateTaskList
             ));
 
             $this->unassignHiddenAssignees->fromListTasks($list, $newlyHiddenFlags);
+
+            $this->recordActivity->taskListChanged($actor, $list, $diff);
         });
 
         return $diff;

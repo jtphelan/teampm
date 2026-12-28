@@ -723,7 +723,7 @@ new class extends Component
 ?>
 
 <x-slot:breadcrumbs>
-    <livewire:navigation.breadcrumbs :project="$project" :task-list="$taskList" :task="$task" />
+    <livewire:navigation.breadcrumbs :project="$project" :task-list="$taskList" :task="$task" wire:key="page-breadcrumbs" />
 </x-slot:breadcrumbs>
 
 <div class="space-y-6">
@@ -754,6 +754,7 @@ new class extends Component
 
             <flux:button size="sm" icon="paper-clip" :href="route('projects.files', $project)" wire:navigate data-test="project-files-link">{{ __('Files') }}</flux:button>
             <flux:button size="sm" icon="book-open" :href="route('projects.notebooks.index', $project)" wire:navigate data-test="project-notebooks-link">{{ __('Notebooks') }}</flux:button>
+            <flux:button size="sm" icon="bolt" :href="route('projects.activity', $project)" wire:navigate data-test="project-activity-link">{{ __('Activity') }}</flux:button>
 
             @if ($canManage)
                 <flux:button size="sm" icon="cog-6-tooth" :href="route('projects.settings', $project)" wire:navigate>{{ __('Settings') }}</flux:button>
@@ -827,8 +828,9 @@ new class extends Component
         </div>
     @elseif ($showsBoard)
         @php
-            // Drags start only from the handles; without this, a column that was empty on page load drags by the whole card.
-            $boardSortConfig = "{ handle: '[data-board-handle]' }";
+            // Cards drag from anywhere (SortableJS ignores the title link, so a click still opens the flyout). On touch
+            // screens a drag starts after a short press, so swiping still scrolls the board.
+            $boardSortConfig = '{ delay: 150, delayOnTouchOnly: true }';
         @endphp
 
         <flux:kanban class="overflow-x-auto pb-2 *:min-w-64 *:flex-1" data-test="task-board">
@@ -958,8 +960,9 @@ new class extends Component
                                     size="sm"
                                     square
                                     icon="plus"
-                                    x-on:click="open = true; $nextTick(() => $refs.newTask?.focus())"
-                                    :aria-label="__('Add a task to :list', ['list' => $list->name])"
+                                    x-on:click="$dispatch('new-task', { listId: {{ $list->id }} })"
+                                    :aria-label="__('New task in :list', ['list' => $list->name])"
+                                    data-test="new-task-{{ $list->id }}"
                                 />
                             @endif
 
@@ -1050,7 +1053,6 @@ new class extends Component
 
                                     <flux:input
                                         wire:model="newTaskTitles.{{ $list->id }}"
-                                        x-ref="newTask"
                                         size="sm"
                                         variant="filled"
                                         :placeholder="__('Add a task')"
@@ -1100,5 +1102,10 @@ new class extends Component
         </flux:modal>
     @endif
 
-    <livewire:tasks.panel :project="$project" :task-id="$task?->id" />
+    @if ($this->canCreateTasks)
+        <livewire:projects.new-task :project="$project" wire:key="new-task" />
+    @endif
+
+    {{-- A fixed key: a generated one differs between the first render and later ones, which re-mounted the flyout. --}}
+    <livewire:tasks.panel :project="$project" :task-id="$task?->id" wire:key="task-panel" />
 </div>

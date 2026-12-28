@@ -71,11 +71,11 @@ class FortifyServiceProvider extends ServiceProvider
             $user = User::query()->where('email', $request->string(Fortify::username())->toString())->first();
             $password = $request->string('password')->toString();
 
-            if ($user === null || ! Hash::check($password, $user->password) || ! $user->isActive()) {
+            if ($user === null || ! $user->hasPassword() || ! Hash::check($password, (string) $user->password) || ! $user->isActive()) {
                 return null;
             }
 
-            if (Hash::needsRehash($user->password)) {
+            if (Hash::needsRehash((string) $user->password)) {
                 $user->forceFill(['password' => $password])->save();
             }
 

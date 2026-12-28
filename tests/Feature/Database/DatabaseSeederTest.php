@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\Database;
 
+use App\Enums\ActivityType;
+use App\Models\Activity;
+use App\Models\User;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use RuntimeException;
@@ -34,5 +37,21 @@ class DatabaseSeederTest extends TestCase
         $this->assertDatabaseHas('users', ['email' => 'admin@teampm.test']);
         $this->assertDatabaseHas('users', ['email' => 'client@teampm.test']);
         $this->assertDatabaseHas('users', ['email' => 'sub@teampm.test']);
+    }
+
+    public function test_seeds_a_history_for_the_activity_feed_with_changes_from_each_side(): void
+    {
+        $this->app->make(DatabaseSeeder::class)->setContainer($this->app)->__invoke();
+
+        $client = User::query()->where('email', 'client@teampm.test')->sole();
+        $sub = User::query()->where('email', 'sub@teampm.test')->sole();
+
+        foreach ([ActivityType::TaskListCreated, ActivityType::TaskCreated, ActivityType::CommentPosted, ActivityType::TimeLogged] as $type) {
+            $this->assertTrue(Activity::query()->where('type', $type)->exists(), "No {$type->value} activity was seeded.");
+        }
+
+        $this->assertTrue(Activity::query()->where('actor_id', $sub->id)->where('type', ActivityType::TaskStatusChanged)->exists());
+        $this->assertTrue(Activity::query()->where('actor_id', $client->id)->where('type', ActivityType::TaskPriorityChanged)->exists());
+        $this->assertTrue(Activity::query()->visibleTo($client)->where('actor_id', $sub->id)->exists());
     }
 }

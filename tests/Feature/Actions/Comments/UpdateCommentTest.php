@@ -7,7 +7,10 @@ use App\Enums\UserType;
 use App\Models\Attachment;
 use App\Models\Comment;
 use App\Models\Project;
+use App\Models\User;
+use App\Notifications\CommentPostedNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Validation\ValidationException;
 use Tests\Feature\Actions\Concerns\InteractsWithActions;
 use Tests\Feature\Policies\Concerns\InteractsWithPolicies;
@@ -30,6 +33,26 @@ class UpdateCommentTest extends TestCase
         $this->assertSame('<p>Fixed <a rel="noopener noreferrer nofollow" target="_blank">link</a></p>', $comment->body);
         $this->assertSame('Fixed link', $comment->body_text);
         $this->assertSame(now()->toDateTimeString(), $comment->edited_at?->toDateTimeString());
+    }
+
+    public function test_people_mentioned_in_an_edit_are_notified_once_and_earlier_recipients_are_not_notified_again(): void
+    {
+        Notification::fake();
+        $project = Project::factory()->create();
+        $client = $this->userOfType(UserType::Client, $project);
+        $admin = User::factory()->admin()->create(['name' => 'Alex Admin']);
+        $colleague = User::factory()->client($project->company)->create(['name' => 'Casey Client']);
+        $project->members()->attach($colleague);
+        $comment = Comment::factory()->for($this->taskIn($project))->for($client, 'author')->clientSide()
+            ->create(['body' => '<p>Hi <mark>@Alex Admin</mark></p>', 'body_text' => 'Hi @Alex Admin']);
+        $comment->recipients()->attach($admin);
+
+        app(UpdateComment::class)->handle($client, $comment, '<p>Hi <mark>@Alex Admin</mark> and <mark>@Casey Client</mark></p>');
+        app(UpdateComment::class)->handle($client, $comment, '<p>Thanks <mark>@Alex Admin</mark> and <mark>@Casey Client</mark></p>');
+
+        $this->assertEqualsCanonicalizing([$admin->id, $colleague->id], $comment->recipients()->pluck('users.id')->all());
+        Notification::assertSentToTimes($colleague, CommentPostedNotification::class, 1);
+        Notification::assertNotSentTo($admin, CommentPostedNotification::class);
     }
 
     public function test_saving_the_same_body_does_not_mark_the_comment_edited(): void

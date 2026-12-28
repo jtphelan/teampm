@@ -16,6 +16,7 @@ Admins see both sides, plus a combined feed. Clients and subcontractors only eve
 - File attachments
 - Time tracking with a timer or manual entries, plus monthly time reports with CSV export
 - A role-aware dashboard, a My Work page and a Cmd/Ctrl+K search
+- Public task requests per project, through a shareable form or an API, without signing in
 
 **Stack:** Laravel 13, Livewire 4 (single-file components), Flux UI Pro 2, Fortify (passkeys and 2FA), Tailwind 4, MySQL 8, Postmark (outbound and inbound mail), and Cloudflare R2 for files. PHP 8.4 or newer is required; the locked Symfony 8 packages need it.
 
@@ -252,7 +253,7 @@ Without a worker, no emails are sent and email replies are never processed.
 
 Turn on the Laravel scheduler for the site (Forge runs `php artisan schedule:run` every minute as `forge`). It handles:
 - `time:stop-stale-timers` (hourly): stops timers that have run for more than 12 hours and records 12 hours.
-- `model:prune` for inbound emails (daily): deletes stored webhook payloads older than 90 days.
+- `model:prune` (daily): deletes inbound emails and their stored webhook payloads after 90 days, and public task submissions after 90 days (unconfirmed ones a week after their link expires, with their held files).
 
 ### 8. First deploy and first admin
 
@@ -321,6 +322,46 @@ How replies are handled:
 1. Reply to a real notification from a mailbox you use.
 2. Open the processed message in Postmark's inbound activity.
 3. Confirm the `Authentication-Results` header shows `dmarc=pass` or an aligned `dkim=pass`.
+
+---
+
+## Public task requests
+
+Each project can take tasks from people who don't sign in. An admin turns this on under **Project settings → Public requests**, picks the list new tasks go into, and approves email domains such as `examplecompany.com`.
+
+Who may send requests:
+- The project's existing client members, from any address.
+- Anyone with an address on an approved domain. Subdomains don't count, and public providers such as gmail.com can't be approved.
+
+Everyone else gets the same refusal, so the form can't be used to find out who has an account.
+
+**The first request from a new address** waits until the person clicks the link in a confirmation email. They then get a client account in the project's company, with no password, and join the project. After that their requests go straight through. Each request sends them an acknowledgment they can reply to. Admin replies reach them by email, and their email answers become comments. To view tasks online, they set a password with **Forgot password**.
+
+**The form** lives at `/submit/{slug}`. It is never linked from a public page, and every response carries `X-Robots-Tag: noindex` plus a robots meta tag. A switched-off form returns the same 404 as an unknown address.
+
+**The API** is for the client's own server. Send it a project key, which you create in the same settings section:
+
+```bash
+curl https://pm.example.com/api/v1/submissions \
+  -H "Authorization: Bearer tpm_…" \
+  -H "Accept: application/json" \
+  -F "email=jane@examplecompany.com" \
+  -F "name=Jane Doe" \
+  -F "title=Update the pricing page" \
+  -F "description=Plain text details" \
+  -F "attachments[]=@screenshot.png"
+```
+
+| Response | Meaning |
+|---|---|
+| `201 {"status":"submitted"}` | The task was created. |
+| `202 {"status":"confirmation_sent"}` | A new address was emailed a confirmation link first. |
+| `401` | The key is missing, wrong or revoked. |
+| `403` | The project isn't taking requests. |
+| `422` | The address can't send requests, or the input is invalid. |
+| `429` | Rate limit: 60 requests a minute per key, 10 an hour per address. |
+
+The body can be JSON (no files) or multipart with up to 10 files of 25 MB each. `description` is plain text. Keep the key off the browser: anyone holding it can send requests as any verified client member of the project.
 
 ---
 

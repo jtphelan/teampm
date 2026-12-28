@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\CommentPostedNotification;
 use App\Notifications\NewTaskRequestNotification;
 use App\Notifications\TaskAssignedNotification;
+use App\Notifications\TaskSubmittedNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Livewire;
@@ -123,6 +124,20 @@ class LeakCanaryMailTest extends TestCase
         $this->assertFalse((new TaskAssignedNotification($fixture->sharedTask, $otherSide, $fixture->admin))->shouldSend($viewer, 'mail'));
         $this->assertFalse((new TaskAssignedNotification($hiddenTask, $fixture->sideOf($viewer), $fixture->admin))->shouldSend($viewer, 'mail'));
         $this->assertFalse((new NewTaskRequestNotification($fixture->sharedTask, $otherSide, $fixture->admin))->shouldSend($viewer, 'mail'));
+    }
+
+    public function test_the_submission_acknowledgment_carries_only_the_client_side_and_never_goes_to_subcontractors(): void
+    {
+        $fixture = $this->seedLeakCanaryProject();
+        $client = $fixture->viewer('client');
+        $subcontractor = $fixture->viewer('subcontractor');
+
+        $mail = (new TaskSubmittedNotification($fixture->sharedTask))->toMail($client);
+
+        $this->assertNoCanaries($this->renderedMail($mail), $fixture->canariesHiddenFrom($client), 'client: submission acknowledgment');
+        $this->assertStringContainsString($fixture->ownDescriptionCanary($client), $this->renderedMail($mail));
+        $this->assertSame([[app(ReplyAddress::class)->for($client, $fixture->sharedTask, Side::Client), null]], $mail->replyTo);
+        $this->assertFalse((new TaskSubmittedNotification($fixture->sharedTask))->shouldSend($subcontractor, 'mail'));
     }
 
     public function test_a_clients_email_reply_lands_on_the_client_side_and_never_reaches_subcontractors(): void

@@ -501,10 +501,18 @@ new #[Title('Time')] class extends Component
 
             <flux:field>
                 <flux:label>{{ __('Duration') }}</flux:label>
+                <flux:description>{{ __('Whole hours (0–24) and minutes (0–59). For 1½ hours, enter 1 and 30.') }}</flux:description>
 
-                <div class="flex items-center gap-2">
-                    <flux:input type="number" min="0" max="24" inputmode="numeric" wire:model="logHours" :aria-label="__('Hours')" :placeholder="__('Hours')" />
-                    <flux:input type="number" min="0" max="59" inputmode="numeric" wire:model="logMinutes" :aria-label="__('Minutes')" :placeholder="__('Minutes')" />
+                <div class="grid grid-cols-2 gap-2">
+                    <flux:input.group>
+                        <flux:input type="number" min="0" max="24" inputmode="numeric" wire:model="logHours" placeholder="0" :aria-label="__('Hours')" />
+                        <flux:input.group.suffix>{{ __('hours') }}</flux:input.group.suffix>
+                    </flux:input.group>
+
+                    <flux:input.group>
+                        <flux:input type="number" min="0" max="59" inputmode="numeric" wire:model="logMinutes" placeholder="0" :aria-label="__('Minutes')" />
+                        <flux:input.group.suffix>{{ __('minutes') }}</flux:input.group.suffix>
+                    </flux:input.group>
                 </div>
 
                 <flux:error name="logHours" />

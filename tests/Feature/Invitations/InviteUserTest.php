@@ -100,14 +100,30 @@ class InviteUserTest extends TestCase
         $this->assertNothingInvited();
     }
 
-    public function test_a_subcontractor_invite_never_carries_a_company(): void
+    public function test_a_subcontractor_invite_carries_its_optional_company_and_projects_of_any_company(): void
     {
+        $firm = Company::factory()->create();
         $project = Project::factory()->create();
 
-        $invitation = app(InviteUser::class)->handle(User::factory()->admin()->create(), 'sam@example.com', UserType::Subcontractor, $project->company, [$project->id]);
+        $invitation = app(InviteUser::class)->handle(User::factory()->admin()->create(), 'sam@example.com', UserType::Subcontractor, $firm, [$project->id]);
+
+        $this->assertSame($firm->id, $invitation->company_id);
+        $this->assertSame([$project->id], $invitation->project_ids);
+    }
+
+    public function test_a_subcontractor_invite_needs_no_company(): void
+    {
+        $invitation = app(InviteUser::class)->handle(User::factory()->admin()->create(), 'sam@example.com', UserType::Subcontractor, null, []);
 
         $this->assertNull($invitation->company_id);
-        $this->assertSame([$project->id], $invitation->project_ids);
+    }
+
+    public function test_rejects_an_archived_company_for_a_subcontractor(): void
+    {
+        $errors = $this->validationErrors('sam@example.com', UserType::Subcontractor, Company::factory()->archived()->create(), []);
+
+        $this->assertSame(['An archived company can’t take on new subcontractors.'], $errors['company'] ?? null);
+        $this->assertNothingInvited();
     }
 
     public function test_an_admin_invite_carries_no_company_or_projects(): void

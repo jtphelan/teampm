@@ -75,6 +75,32 @@ class LeakCanaryComponentsTest extends TestCase
     }
 
     #[DataProvider('viewers')]
+    public function test_the_new_task_modal_holds_no_canaries_when_open_or_fed_the_other_sides_ids(string $role): void
+    {
+        $fixture = $this->seedLeakCanaryProject();
+        $viewer = $fixture->viewer($role);
+        $canaries = $fixture->canariesHiddenFrom($viewer);
+        $otherSideTag = $viewer->isClient() ? $fixture->subcontractorTag : $fixture->clientTag;
+        $otherSidePerson = $viewer->isClient() ? $fixture->subcontractor : $fixture->client;
+
+        $modal = Livewire::actingAs($viewer)
+            ->test('projects.new-task', ['project' => $fixture->project])
+            ->call('start', $fixture->sharedList->id);
+
+        $this->assertComponentHasNoCanaries($modal, $canaries, "{$role}: open New task modal");
+
+        $modal->set('title', 'Forged')
+            ->set('assigneeIds', [(string) $otherSidePerson->id])
+            ->set('tagIds', [(string) $otherSideTag->id])
+            ->call('save')
+            ->assertHasErrors(['assignees']);
+
+        $this->assertComponentHasNoCanaries($modal, $canaries, "{$role}: New task modal fed the other side's ids");
+        $this->assertDatabaseMissing('tasks', ['title' => 'Forged']);
+        $modal->call('start', $fixture->hiddenList($viewer)->id)->assertNotFound();
+    }
+
+    #[DataProvider('viewers')]
     public function test_the_project_page_component_routed_to_each_list_and_task_holds_no_canaries(string $role): void
     {
         $fixture = $this->seedLeakCanaryProject();

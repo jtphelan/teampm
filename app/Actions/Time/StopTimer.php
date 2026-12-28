@@ -2,6 +2,7 @@
 
 namespace App\Actions\Time;
 
+use App\Actions\Activity\RecordActivity;
 use App\Actions\Time\Concerns\SerializesTimerChanges;
 use App\Models\Task;
 use App\Models\TimeEntry;
@@ -13,6 +14,8 @@ use Illuminate\Support\Facades\DB;
 class StopTimer
 {
     use SerializesTimerChanges;
+
+    public function __construct(private RecordActivity $recordActivity) {}
 
     /**
      * The longest time a timer records: a timer left running overnight is assumed to be forgotten, not worked.
@@ -59,6 +62,8 @@ class StopTimer
             ]);
             $entry->user()->associate($user);
             $entry->save();
+
+            $this->recordActivity->timeLogged($entry, $user);
 
             $timer->delete();
 

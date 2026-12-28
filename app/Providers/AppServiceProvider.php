@@ -2,15 +2,22 @@
 
 namespace App\Providers;
 
+use App\Http\Middleware\AuthenticateSubmissionApiKey;
+use App\Models\Project;
 use Carbon\CarbonImmutable;
+use Carbon\CarbonInterval;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\Expression;
+use Illuminate\Http\Request;
 use Illuminate\Mail\Markdown;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Laravel\Passport\Passport;
 use Livewire\Blaze\Blaze;
 
 class AppServiceProvider extends ServiceProvider
@@ -20,7 +27,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // Claude connects with the authorization code grant only; Passport registers the device flow's routes and grant
+        // while booting, so it is switched off here, before any provider boots.
+        Passport::$deviceCodeGrantEnabled = false;
     }
 
     /**
@@ -31,6 +40,34 @@ class AppServiceProvider extends ServiceProvider
         $this->configureDefaults();
         $this->configureSearchMacros();
         $this->configureBlaze();
+        $this->configureRateLimiting();
+        $this->configurePassport();
+    }
+
+    /**
+     * Passport only issues OAuth tokens for the MCP server (routes/ai.php). Access tokens last a day and Claude refreshes
+     * them with a refresh token that lasts thirty days; Settings → Connected apps revokes both.
+     */
+    protected function configurePassport(): void
+    {
+        Passport::authorizationView('mcp.authorize');
+        Passport::tokensExpireIn(CarbonInterval::day());
+        Passport::refreshTokensExpireIn(CarbonInterval::days(30));
+    }
+
+    /**
+     * The submissions API allows 60 requests a minute per project key, and the MCP server 120 a minute per user.
+     */
+    protected function configureRateLimiting(): void
+    {
+        RateLimiter::for('mcp', fn (Request $request): Limit => Limit::perMinute(120)
+            ->by($request->user() !== null ? 'user:'.$request->user()->getAuthIdentifier() : 'ip:'.$request->ip()));
+
+        RateLimiter::for('submissions-api', function (Request $request): Limit {
+            $project = $request->attributes->get(AuthenticateSubmissionApiKey::PROJECT_ATTRIBUTE);
+
+            return Limit::perMinute(60)->by($project instanceof Project ? 'project:'.$project->getKey() : 'ip:'.$request->ip());
+        });
     }
 
     /**

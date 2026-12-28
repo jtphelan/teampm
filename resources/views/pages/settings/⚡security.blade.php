@@ -231,7 +231,7 @@ new #[Title('Security settings')] class extends Component {
                                 </flux:button>
                             </div>
 
-                            <livewire:pages::settings.two-factor.recovery-codes :$requiresConfirmation />
+                            <livewire:pages::settings.two-factor.recovery-codes :$requiresConfirmation wire:key="two-factor-recovery-codes" />
                         </div>
                     @else
                         <div class="space-y-4">
@@ -248,7 +248,7 @@ new #[Title('Security settings')] class extends Component {
                                 </flux:button>
                             </flux:modal.trigger>
 
-                            <livewire:pages::settings.two-factor-setup-modal :requires-confirmation="$requiresConfirmation" />
+                            <livewire:pages::settings.two-factor-setup-modal :requires-confirmation="$requiresConfirmation" wire:key="two-factor-setup-modal" />
                         </div>
                     @endif
                 </div>

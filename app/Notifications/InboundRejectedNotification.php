@@ -58,7 +58,7 @@ class InboundRejectedNotification extends Notification implements ShouldQueue
     private function explanation(): string
     {
         return match ($this->reason) {
-            ProcessInboundEmail::REASON_SENDER_MISMATCH => __('It was sent from an address that does not match your account. Replies must come from the email address you sign in with.'),
+            ProcessInboundEmail::REASON_SENDER_MISMATCH => __('It was sent from an address that does not match your account. Reply from the address this message was sent to.'),
             ProcessInboundEmail::REASON_ATTACHMENT_TOO_LARGE => __('One of its attachments was larger than :size. Upload large files in TeamPM instead.', ['size' => Number::fileSize(ProcessInboundEmail::maxAttachmentBytes())]),
             ProcessInboundEmail::REASON_TOO_MANY_ATTACHMENTS => __('It had more than :count attachments. Upload the files in TeamPM instead.', ['count' => ProcessInboundEmail::MAX_ATTACHMENTS]),
             default => __('You can no longer comment on that conversation by email.'),

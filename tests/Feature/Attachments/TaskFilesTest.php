@@ -137,6 +137,18 @@ class TaskFilesTest extends TestCase
         $this->assertSame(AttachmentAudience::Both, Attachment::query()->sole()->audience);
     }
 
+    public function test_an_oversized_file_gets_one_plain_error_naming_the_limit(): void
+    {
+        $task = $this->taskIn(Project::factory()->create());
+
+        $files = Livewire::actingAs(User::factory()->admin()->create())->test('attachments.task-files', ['task' => $task])
+            ->upload('uploads', [UploadedFile::fake()->create('huge.pdf', 26 * 1024, 'application/pdf')], true);
+
+        $files->assertHasErrors('uploads.0')->assertDontSee('kilobytes');
+        $this->assertSame(1, substr_count($files->html(), 'Each file must be 25 MB or smaller.'));
+        $this->assertSame(0, Attachment::query()->count());
+    }
+
     public function test_saving_without_files_is_rejected(): void
     {
         $project = Project::factory()->create();

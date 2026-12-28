@@ -2,11 +2,23 @@
 
 # TeamPM
 
-A Teamwork-inspired project manager for an agency. It's built with Laravel 13, Livewire 4 (single-file ⚡ components), Flux UI Pro 2 and Fortify.
+TeamPM is a project manager for an agency, modelled on Teamwork. The agency's staff (admins) run projects for client companies and bring in subcontractors to do the work. Clients and subcontractors sign in to the same app, but each sees only their own side of every task.
 
 The main feature: **every task has two sides.** The Client side and the Subcontractor side each have their own description, comment feed and files.
 - Admins see both sides, plus a unified feed.
 - Clients and subcontractors only ever see their own side.
+
+Around that core sit task lists with list and board views, a task flyout, time tracking and reports, a dashboard and My Work, global search, email notifications you can reply to, and a public form and API that clients use to send in tasks.
+
+**Stack:**
+- PHP 8.4 and Laravel 13
+- Livewire 4 with single-file (⚡) components, Flux UI Pro 2 and Blaze
+- Tailwind CSS 4, built with Vite
+- Fortify for sign-in, password reset, two-factor auth and passkeys. Registration is off; people join by invitation.
+- MySQL 8.4 (tests use in-memory SQLite) and a database queue
+- Postmark for outgoing and incoming email; Cloudflare R2 for attachments in production
+- PHPUnit 12, Larastan and Pint, plus Laravel Boost for docs search and database tools
+- DDEV for local development (see below)
 
 The full build plan lives in the approved plan. The rules below are the parts every change must follow.
 
@@ -18,9 +30,11 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 - **Side** (`App\Enums\Side`): `Client` (code `c`) or `Subcontractor` (code `s`).
   - Admins have both sides, clients have `Client`, subcontractors have `Subcontractor`.
   - Comments have one side. Attachments have an `audience`: Client, Subcontractor or Both. Project files (and notebooks) may also be Admins only.
-- **Company**: a client company. Client users belong to one, and every project belongs to one.
+- **Company**: a client company. Client users belong to one, and every project belongs to one. A subcontractor may also belong to one (the firm they work through); it's shown to admins only and grants no access.
 - **Hidden flags**: `hidden_from_clients` and `hidden_from_subcontractors`, on tasks and on task lists.
+- **Activity**: one thing that happened in a project (task created, status changed, comment posted, file uploaded, time logged, …), recorded by `RecordActivity`. It stores ids and scalar values only, never titles, names or text, and has an `audience` (`AttachmentAudience`, including Admins only). The project Activity page (`projects/{project}/activity`) and the flyout's History section list them.
 - **Comment transfer**: an admin-only action that copies a comment into the other side's composer for editing before posting. It sets `comments.transferred_from_id`.
+- **Public submission**: a task sent through a project's public form (`/submit/{slug}`) or API (`POST /api/v1/submissions`, project key) by someone not signed in. Allowed senders are the project's client members and addresses on its approved domains. An unverified address confirms by email first (`task_submissions`), which creates a passwordless, verified client account that joins the project. The task is created through `CreateTask` as that client. The pages and API are never indexed or linked publicly.
 
 ## Visibility and permission matrix (non-negotiable)
 
@@ -33,19 +47,22 @@ The full build plan lives in the approved plan. The rules below are the parts ev
 | Project files (`projects/{project}/files`) | all, including Admins only; upload and delete | audience Client or Both | audience Subcontractor or Both |
 | Notebooks (`projects/{project}/notebooks`) | all, including Admins only; create, edit and delete | read, audience Client or Both | read, audience Subcontractor or Both |
 | Unified comment feed | yes | no | no |
+| Activity feed and task history | all, including Admins only entries (hidden flags, deleted tasks) | shared task changes plus client-side entries | shared task changes plus sub-side entries; own time only |
 | Status, priority, due date, tags, estimate | yes | yes | yes |
 | Logged time | all | **never** | own entries and own totals only |
 | Assignees shown | all | admins and clients | admins and subs |
 | Client people's names | yes | yes | masked as "Client" (company and project names are visible) |
 | Create tasks | yes | yes (starts hidden from subs) | yes (starts hidden from clients) |
-| Edit task fields | all | title and client description, own tasks only | status (NotStarted, InProgress, QA); title and sub description on own tasks |
-| Mark Completed, assign, hide flags, tags | yes | no | no |
+| Set when creating a task (`CreateTask::creatableFields()`) | every field, both descriptions, hide flags | title, client description, priority, due date, assignees (admins and clients), existing tags | title, sub description, status (NotStarted, InProgress, QA), assignees (admins and subs), existing tags |
+| Edit task fields (`TaskPolicy::updateField()`) | all | priority, due date, assignees (admins and clients), existing tags on any visible task; title and client description on own tasks | status (NotStarted, InProgress, QA), assignees (admins and subs), existing tags on any visible task; title and sub description on own tasks |
+| Mark Completed, estimate, hide flags, delete | yes | no | no |
 | Comment | both sides | client side | sub side |
 | Edit or delete own comments | yes | yes | yes |
 | Transfer a comment to the other side | yes | no | no |
 | Track and log time | yes | no | yes |
 | Time reports | all | no | no (own entries on /time) |
 | Manage companies, people, tags, invitations | yes | no | no |
+| Public request settings (form, domains, API key) | yes | no | no |
 
 Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()`).
 
@@ -53,15 +70,20 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 
 **Enforce visibility in one place.** Never re-implement visibility in a component or view.
 - `User`: `isAdmin()`, `isActive()`, `visibleSides()`, `canSee(User $other)`.
-- `visibleTo(User)` scopes on `Project`, `TaskList`, `Task`, `Comment`, `Attachment` and `Notebook`.
+- `visibleTo(User)` scopes on `Project`, `TaskList`, `Task`, `Comment`, `Attachment`, `Notebook`, `TimeEntry` and `Activity`. `Activity::visibleTo` requires the activity's audience and every record it points at to be visible through that record's own scope.
 - Policies in `app/Policies`. There is no admin `Gate::before`; every ability is explicit.
-- `TaskPolicy::updateField()` is the only allowlist of which task fields each user type may change.
+- `TaskPolicy::updateField()` is the only allowlist of which task fields each user type may change; `assign` and `manageTags` delegate to it.
+- `SyncTaskAssignees` only replaces the assignees the actor can see: the other side's assignees stay, and any id the actor can't see is rejected with the same generic error.
+- `Tag::usableBy()` is the only place that decides which existing tags a user may pick (non-admins: tags on tasks they can see, or on no task at all).
+- `CreateTask::creatableFields()`, `creatableStatuses()` and `assignableUsers()` are the only allowlist of what each user type may set on a new task; the New task modal (`projects.new-task`) renders from them.
 
 **Business logic lives in `app/Actions`.** SFCs stay thin, because Larastan doesn't analyse `resources/views`.
 - `CreateTask`, `UpdateTask`, `MoveTask`
+- `SubmitTask`, `ConfirmSubmission`, `FulfilSubmission`, `ResolveSubmitter` (public submissions)
 - `PostComment` (it handles transfers too), `StoreAttachment`, `CopyAttachment`
 - `StartTimer`, `StopTimer`, `LogTime`
 - `NotifiableUsers`
+- `RecordActivity` (the one place that decides each activity's audience; actions call it inside their transaction) and `ActivityFeed` (the viewer's feed)
 - The UI, email and webhook code all call the same actions.
 
 **Livewire leak rules:**
@@ -100,52 +122,62 @@ Anything a user can't view returns **404, not 403** (`Response::denyAsNotFound()
 
 ## Conventions
 
-- Write PHP 8.4-compatible code. The lock file (Symfony 8), CI, DDEV and production all run 8.4; the local CLI is 8.6, so avoid 8.5+ features such as the pipe operator.
-- Create files with `php artisan make:*`. Pages are SFCs:
-  - `php artisan make:livewire pages::projects.index` creates `resources/views/pages/projects/⚡index.blade.php`.
+- Write PHP 8.4-compatible code: DDEV and production run 8.4, and the lock file (Symfony 8) needs it. Avoid 8.5+ features such as the pipe operator.
+- Create files with `ddev artisan make:*`. Pages are SFCs:
+  - `ddev artisan make:livewire pages::projects.index` creates `resources/views/pages/projects/⚡index.blade.php`.
   - Nested components go in `resources/views/components/<area>/⚡name.blade.php`.
 - Use a Flux component whenever one exists. Search Flux docs with Boost `search-docs` before using an unfamiliar component.
 - Enums use TitleCase keys and string values, with a `label()` method. `TaskPriority` is int-backed so it sorts.
 - Date columns end in `_on` and datetime columns end in `_at`. Foreign keys restrict deletes; only pivot tables cascade. Users are deactivated, never deleted.
-- Tests are PHPUnit feature tests (`php artisan make:test --phpunit Name`).
+- Tests are PHPUnit feature tests (`ddev artisan make:test --phpunit Name`).
   - Create test data with factory states: `admin()`, `client($company)`, `subcontractor()`, `hiddenFromClients()`, …
   - Use `freezeTime()` for anything time-based and `Http::preventStrayRequests()` around HTTP calls.
 
-## Environment and commands
+## Local development: always use DDEV
 
-Local dev runs on **DDEV**: https://teampm.ddev.site, MySQL 8.4, Mailpit at https://teampm.ddev.site:8026.
-- A queue worker (`queue:listen`) runs as a DDEV daemon.
-- DDEV compiles Blade views to `/tmp/teampm-views` inside the container (`VIEW_COMPILED_PATH`), so host test runs and DDEV page loads don't overwrite each other's compiled Livewire views. If you see `filemtime(): stat failed`, run `php artisan view:clear` on the side that fails.
-- Don't run `php artisan optimize` (or `route:cache`/`config:cache`) in the main checkout: mutagen syncs `bootstrap/cache` between the host and DDEV, and a cached route list breaks tests such as the dev-login ones. If it happens, run `php artisan optimize:clear` and `ddev artisan optimize:clear`.
+Run everything in the main checkout through **DDEV**: Artisan, Composer, tests, Pint, PHPStan and npm.
+- **Never use Laravel Herd** (or Valet) for this project. Its web server ports conflict with DDEV's router.
+- Don't run `php`, `composer` or `npm` on the host either. The host PHP isn't 8.4, so Composer's platform check refuses to run, and `node_modules` holds Linux bindings.
+- When AGENTS.md, a skill or the Boost guidelines say `php artisan …`, `vendor/bin/…`, `composer …` or `npm …`, run `ddev artisan …`, `ddev exec vendor/bin/…`, `ddev composer …` or `ddev npm …` instead.
+
+The site is https://teampm.ddev.site, with MySQL 8.4 and Mailpit at https://teampm.ddev.site:8026.
 - Run `ddev start` first. The Boost MCP server runs inside DDEV (`ddev exec php artisan boost:mcp`).
+- A queue worker (`queue:listen`) runs as a DDEV daemon.
+- Mutagen syncs files between the host and the container. Run `ddev mutagen sync` after editing and before running tests, so the container sees the change.
+- DDEV compiles Blade views to `/tmp/teampm-views` inside the container (`VIEW_COMPILED_PATH`). If you see `filemtime(): stat failed`, run `ddev artisan view:clear`.
+- Don't run `optimize`, `route:cache` or `config:cache`. Mutagen syncs `bootstrap/cache`, and a cached route list breaks tests such as the dev-login ones. If it happens, run `ddev artisan optimize:clear`.
 
 | Task | Command |
 |---|---|
 | Artisan against the dev DB | `ddev artisan …` (for example `ddev artisan migrate:fresh --seed`) |
-| Tests (host, in-memory SQLite) | `php artisan test --compact` or `php artisan test --compact --filter=Name` |
-| Format | `vendor/bin/pint --dirty --format agent` |
-| Static analysis | `vendor/bin/phpstan analyse --memory-limit=1G` |
-| Frontend build | `ddev npm run build` in the main checkout (its `node_modules` holds Linux bindings); plain `npm run build` in worktrees |
-| Full CI check | `composer test` |
-| Import from Teamwork (one-off) | `teamwork:fetch` (`--files` for contents) → `teamwork:map`, edit `storage/app/teamwork/mapping.json` → `teamwork:import --dry-run` → `teamwork:import` → `teamwork:verify`. Every step can be repeated. |
-| Create an admin (registration is off) | `php artisan users:create-admin` (or `--send-reset-link`); the demo seeder refuses to run in production |
+| Tests (in-memory SQLite) | `ddev artisan test --compact` or `ddev artisan test --compact --filter=Name` |
+| Format | `ddev exec vendor/bin/pint --dirty --format agent` |
+| Static analysis | `ddev exec vendor/bin/phpstan analyse --memory-limit=1G` |
+| Frontend build | `ddev npm run build` |
+| Full CI check | `ddev composer test` |
+| Import from Teamwork (one-off, run each with `ddev artisan`) | `teamwork:fetch` (`--files` for contents) → `teamwork:map`, edit `storage/app/teamwork/mapping.json` → `teamwork:import --dry-run` → `teamwork:import` → `teamwork:verify`. Every step can be repeated. |
+| Create an admin (registration is off) | `ddev artisan users:create-admin` (or `--send-reset-link`); the demo seeder refuses to run in production |
 
-**Worktrees (parallel agents):** run `composer worktree:setup` in a fresh worktree.
+**Worktrees (parallel agents)** are the exception: they run on the host, not in DDEV, and need PHP 8.4 or later on the host. Run `composer worktree:setup` in a fresh worktree.
 - It copies `auth.json` from the main checkout, creates `.env` from `.env.example` (SQLite), installs dependencies, migrates and seeds, then builds assets.
-- Serve with `php artisan serve --port=<unique port>` for browser checks; don't use DDEV in worktrees.
+- Serve with `php artisan serve --port=<unique port>` for browser checks; use plain `npm run build` there.
 
 **Seeded logins** (local seeder, password `password`):
 - `admin@teampm.test`
 - `client@teampm.test`
 - `sub@teampm.test`
 
-In the `local` environment with `DEV_LOGIN_ENABLED=true` (set in your `.env`; `composer worktree:setup` sets it), `GET /dev/login/{admin|client|sub}` signs you in as that user, so you can switch roles quickly.
+In the `local` environment with `DEV_LOGIN_ENABLED=true` in `.env`, `GET /dev/login/{admin|client|sub}` signs you in as that user, so you can switch roles quickly. `composer worktree:setup` turns it on; `.env.example` leaves it off. While it's off, the route returns 404, so sign in through the `/login` form instead.
 
-## Browser testing with Chrome DevTools MCP
+## Browser testing: always use Chrome DevTools MCP
 
-Every UI change gets a browser check through the `chrome-devtools` MCP server before it's called done.
+Every UI change gets a browser check through the `chrome-devtools` MCP server (configured in `.mcp.json`) before it's called done.
+- Use Chrome DevTools for every browser check. Don't substitute the in-app browser pane, Claude in Chrome or `curl`.
+- Test against https://teampm.ddev.site (or a worktree's `php artisan serve` URL), never a Herd URL.
+- `.mcp.json` gives the server its own Chrome profile (`~/.chrome-mcp/teampm`). If the server reports the browser is already running for that profile, another session is using it: use the `chrome-devtools-mcp` plugin's server instead, or close the other session's browser.
+- Open a page with `new_page` and an `isolatedContext` name to test signed out, or to keep each role's session separate.
 
-1. Make sure assets are built (`ddev npm run build`, or `npm run build` in a worktree) and the app is up (DDEV, or `php artisan serve` in a worktree).
+1. Make sure assets are built (`ddev npm run build`, or `npm run build` in a worktree) and the app is up (`ddev start`, or `php artisan serve` in a worktree).
 2. Open the page with `new_page` or `navigate_page`. Sign in with `/dev/login/{role}` or through the `/login` form (`fill_form`, then `click`).
 3. **Check every role the change affects:** admin, client and subcontractor. For side-split features, confirm the other side's content is absent, not just hidden visually. Use `take_snapshot` and look at the text.
 4. Use `take_snapshot` (the accessibility tree) to find elements, then `click`, `fill` and `press_key` to drive the flow.
@@ -156,7 +188,7 @@ Every UI change gets a browser check through the `chrome-devtools` MCP server be
 ## Definition of done
 
 1. Feature tests cover the behaviour and its permission and side boundaries, and they pass.
-2. `vendor/bin/pint --dirty --format agent` is clean and `vendor/bin/phpstan analyse --memory-limit=1G` passes.
+2. `ddev exec vendor/bin/pint --dirty --format agent` is clean and `ddev exec vendor/bin/phpstan analyse --memory-limit=1G` passes.
 3. UI work has a Chrome DevTools MCP check for each affected role, with no console errors.
 4. Nothing from one side can reach the other side: not in HTML, Livewire snapshots, emails, counts or dropdowns.
 

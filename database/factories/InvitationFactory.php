@@ -34,7 +34,7 @@ class InvitationFactory extends Factory
     }
 
     /**
-     * Indicate that the invitation is for a subcontractor, who belongs to no company.
+     * Indicate that the invitation is for a subcontractor, with no company unless one is given.
      */
     public function subcontractor(): static
     {

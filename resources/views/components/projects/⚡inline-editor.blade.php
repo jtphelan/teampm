@@ -105,7 +105,17 @@ new class extends Component
             ->when($this->field === 'assignees', fn ($query) => $query->with(['assignees' => fn ($assignees) => $assignees->orderBy('users.name')]))
             ->find($this->taskId);
 
-        return $task !== null && Gate::allows('view', $task) ? $task : null;
+        if ($task === null || Gate::denies('view', $task)) {
+            return null;
+        }
+
+        if ($task->relationLoaded('assignees')) {
+            $viewer = $this->viewer();
+
+            $task->setRelation('assignees', $task->assignees->filter(fn (User $assignee): bool => $viewer->canSee($assignee))->values());
+        }
+
+        return $task;
     }
 
     /**
@@ -146,7 +156,8 @@ new class extends Component
     }
 
     /**
-     * Every tag, while the task's tags are being edited by someone who may manage them.
+     * The tags the viewer may use (Tag::usableBy), while the task's tags are being edited by someone who may manage
+     * them.
      *
      * @return Collection<int, Tag>
      */
@@ -156,7 +167,7 @@ new class extends Component
         $task = $this->task;
 
         return $task !== null && $this->field === 'tags' && Gate::allows('manageTags', $task)
-            ? Tag::query()->orderBy('name')->get()
+            ? Tag::query()->usableBy($this->viewer())->orderBy('name')->get()
             : new Collection;
     }
 
@@ -239,7 +250,8 @@ new class extends Component
     public function toggleAssignee(int $userId): void
     {
         $task = $this->editedTask();
-        $assigneeIds = $this->idsOf($task->assignees());
+        $viewer = $this->viewer();
+        $assigneeIds = $task->assignees()->get()->filter(fn (User $assignee): bool => $viewer->canSee($assignee))->modelKeys();
 
         $this->syncAssignees($task, in_array($userId, $assigneeIds, true) ? array_diff($assigneeIds, [$userId]) : [...$assigneeIds, $userId]);
     }
@@ -437,13 +449,13 @@ new class extends Component
                 >
                     <div class="flex items-center gap-2">
                         <flux:input.group>
-                            <flux:input type="number" min="0" inputmode="numeric" wire:model="estimateHours" :aria-label="__('Estimated hours')" data-autofocus />
-                            <flux:input.group.suffix>{{ __('h') }}</flux:input.group.suffix>
+                            <flux:input type="number" min="0" inputmode="numeric" wire:model="estimateHours" placeholder="0" :aria-label="__('Estimated hours')" class:input="no-spinners" data-autofocus />
+                            <flux:input.group.suffix class="px-3!">{{ __('h') }}</flux:input.group.suffix>
                         </flux:input.group>
 
                         <flux:input.group>
-                            <flux:input type="number" min="0" max="59" inputmode="numeric" wire:model="estimateMinutes" :aria-label="__('Estimated minutes')" />
-                            <flux:input.group.suffix>{{ __('m') }}</flux:input.group.suffix>
+                            <flux:input type="number" min="0" max="59" inputmode="numeric" wire:model="estimateMinutes" placeholder="0" :aria-label="__('Estimated minutes')" class:input="no-spinners" />
+                            <flux:input.group.suffix class="px-3!">{{ __('m') }}</flux:input.group.suffix>
                         </flux:input.group>
                     </div>
 

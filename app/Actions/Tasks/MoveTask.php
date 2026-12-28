@@ -2,6 +2,7 @@
 
 namespace App\Actions\Tasks;
 
+use App\Actions\Activity\RecordActivity;
 use App\Events\TaskUpdated;
 use App\Models\Task;
 use App\Models\TaskList;
@@ -13,7 +14,10 @@ use Illuminate\Validation\ValidationException;
 
 class MoveTask
 {
-    public function __construct(private UnassignHiddenAssignees $unassignHiddenAssignees) {}
+    public function __construct(
+        private UnassignHiddenAssignees $unassignHiddenAssignees,
+        private RecordActivity $recordActivity,
+    ) {}
 
     /**
      * Move a task to a zero-based position in a list of the same project, renumbering the tasks in the lists it
@@ -42,7 +46,7 @@ class MoveTask
             $gate->authorize('updateField', [$task, 'task_list_id']);
         }
 
-        DB::transaction(function () use ($task, $toList, $fromListId, $changesList, &$position): void {
+        DB::transaction(function () use ($actor, $task, $toList, $fromListId, $changesList, &$position): void {
             $order = $this->orderedTaskIds($toList->getKey(), except: $task->getKey());
             $position = max(0, min($position, count($order)));
             array_splice($order, $position, 0, [$task->getKey()]);
@@ -53,6 +57,10 @@ class MoveTask
                 $task->save();
 
                 $this->unassignHiddenAssignees->fromTask($task);
+
+                $this->recordActivity->taskChanged($actor, $task, [
+                    'task_list_id' => ['from' => $fromListId, 'to' => $toList->getKey()],
+                ]);
 
                 $this->renumber($this->orderedTaskIds($fromListId));
             }

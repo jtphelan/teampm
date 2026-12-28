@@ -35,7 +35,7 @@ use Illuminate\Validation\ValidationException;
  *
  * Checks run in order: auto-replies and loops are ignored; then the reply address is found and parsed, its user must
  * exist and be active, the signature must verify, the user's email must be verified, the From address must be the
- * user's and pass the receiving server's sender authentication, the task must exist in the address's project and be
+ * user's mailbox (ignoring case and a "+tag" sub-address) and pass the receiving server's sender authentication, the task must exist in the address's project and be
  * visible to them, they must be allowed to comment on the side, and they must not have posted too many emailed replies
  * on the task in the last hour. Only the text body is used, escaped. Unknown senders, bad signatures, unverified
  * addresses, failed sender authentication and rate-limited replies are dropped silently (no backscatter); a known user
@@ -195,7 +195,7 @@ class ProcessInboundEmail implements ShouldBeUnique, ShouldQueue
             return $this->finish($email, InboundEmailStatus::Rejected, self::REASON_UNVERIFIED_EMAIL);
         }
 
-        if (Str::lower($this->sender($payload)) !== Str::lower(trim($user->email))) {
+        if (! $this->isFromUsersMailbox($this->sender($payload), $user)) {
             return $this->finish($email, InboundEmailStatus::Rejected, self::REASON_SENDER_MISMATCH, $user);
         }
 
@@ -473,6 +473,37 @@ class ProcessInboundEmail implements ShouldBeUnique, ShouldQueue
         $from = is_string($from) && $from !== '' ? $from : ($payload['From'] ?? '');
 
         return trim(is_string($from) ? $from : '');
+    }
+
+    /**
+     * Whether the From address is the user's mailbox. Case is ignored, and so is a "+tag" sub-address on either side:
+     * mail to alex+requests@example.com is delivered to alex@example.com, and mail apps reply from the mailbox's own
+     * address, so someone who signed up with a plus address answers from the plain one.
+     */
+    private function isFromUsersMailbox(string $sender, User $user): bool
+    {
+        $mailbox = $this->mailbox($sender);
+
+        return $mailbox !== null && $mailbox === $this->mailbox($user->email);
+    }
+
+    /**
+     * The address lowercased, without a "+tag" after its local part: Alex+Requests@Example.com is alex@example.com.
+     * Null when it isn't an address.
+     */
+    private function mailbox(string $address): ?string
+    {
+        $address = Str::lower(trim($address));
+        $localPart = Str::beforeLast($address, '@');
+        $domain = Str::afterLast($address, '@');
+
+        if (! str_contains($address, '@') || $localPart === '' || $domain === '') {
+            return null;
+        }
+
+        $untagged = Str::before($localPart, '+');
+
+        return ($untagged === '' ? $localPart : $untagged).'@'.$domain;
     }
 
     /**

@@ -91,6 +91,32 @@ class NotifiableUsersTest extends TestCase
         $this->assertEqualsCanonicalizing([$owner->id, $assignedClient->id], $defaults->modelKeys());
     }
 
+    public function test_defaults_include_the_tasks_creator_on_a_side_they_can_see(): void
+    {
+        $owner = User::factory()->admin()->create();
+        $project = Project::factory()->create(['owner_id' => $owner->id]);
+        $requester = $this->userOfType(UserType::Client, $project);
+        $task = Task::factory()->for(TaskList::factory()->for($project))->for($requester, 'creator')->create();
+
+        $clientDefaults = app(NotifiableUsers::class)->defaultsFor($task, Side::Client, $owner);
+        $subcontractorDefaults = app(NotifiableUsers::class)->defaultsFor($task, Side::Subcontractor, $owner);
+
+        $this->assertSame([$requester->id], $clientDefaults->modelKeys());
+        $this->assertSame([], $subcontractorDefaults->modelKeys());
+    }
+
+    public function test_defaults_leave_out_an_admin_creator_who_is_not_the_owner(): void
+    {
+        $project = Project::factory()->create();
+        $creator = User::factory()->admin()->create();
+        $task = Task::factory()->for(TaskList::factory()->for($project))->for($creator, 'creator')->create();
+        $author = $this->userOfType(UserType::Client, $project);
+
+        $defaults = app(NotifiableUsers::class)->defaultsFor($task, Side::Client, $author);
+
+        $this->assertSame([], $defaults->modelKeys());
+    }
+
     public function test_defaults_leave_out_an_owner_who_is_the_author(): void
     {
         $owner = User::factory()->admin()->create();

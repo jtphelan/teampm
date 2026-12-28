@@ -101,7 +101,7 @@ new class extends Component
 ?>
 
 <x-slot:breadcrumbs>
-    <livewire:navigation.breadcrumbs :project="$project" section="notebooks" />
+    <livewire:navigation.breadcrumbs :project="$project" section="notebooks" wire:key="page-breadcrumbs" />
 </x-slot:breadcrumbs>
 
 <div class="mx-auto max-w-4xl space-y-8">

@@ -11,7 +11,7 @@ enum AttachmentAudience: string
     case Both = 'both';
 
     /**
-     * Project files and notebooks only: visible to admins and nobody else. Never used for task files.
+     * Project files, notebooks and activities only: visible to admins and nobody else. Never used for task files.
      */
     case AdminsOnly = 'admins';
 

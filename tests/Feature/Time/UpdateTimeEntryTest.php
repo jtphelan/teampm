@@ -3,6 +3,7 @@
 namespace Tests\Feature\Time;
 
 use App\Actions\Time\UpdateTimeEntry;
+use App\Actions\Time\UserTime;
 use App\Enums\UserType;
 use App\Models\TimeEntry;
 use App\Models\User;
@@ -67,7 +68,7 @@ class UpdateTimeEntryTest extends TestCase
         $entry = TimeEntry::factory()->for($subcontractor)->create(['minutes' => 30]);
 
         try {
-            app(UpdateTimeEntry::class)->handle($subcontractor, $entry, now(), 0, null, true);
+            app(UpdateTimeEntry::class)->handle($subcontractor, $entry, UserTime::today($subcontractor), 0, null, true);
             $this->fail('Expected a validation error.');
         } catch (ValidationException $exception) {
             $this->assertArrayHasKey('minutes', $exception->errors());

@@ -27,6 +27,9 @@ use Livewire\WithPagination;
 /*
  * Admin-only. The tabs list each user type and the pending invitations. Every change goes through an action in
  * app/Actions/Admin, which authorizes and validates it; validation errors carry the action's own keys.
+ *
+ * Clients always belong to a company. Subcontractors may too (the firm they work through), which only helps admins
+ * see who works for whom; the search matches company names as well as names and email addresses.
  */
 new #[Title('People')] class extends Component
 {
@@ -98,7 +101,8 @@ new #[Title('People')] class extends Component
             ->where('type', UserType::tryFrom($this->tab) ?? UserType::Client)
             ->when($this->search !== '', fn ($query) => $query->where(fn ($query) => $query
                 ->whereContains('name', $this->search)
-                ->orWhereContains('email', $this->search)))
+                ->orWhereContains('email', $this->search)
+                ->orWhereHas('company', fn ($company) => $company->whereContains('name', $this->search))))
             ->orderByRaw('deactivated_at is not null')
             ->orderBy('name')
             ->paginate(25);
@@ -135,7 +139,7 @@ new #[Title('People')] class extends Component
     }
 
     /**
-     * Active companies, plus the edited client's own company when it is archived.
+     * Active companies, plus the edited person's own company when it is archived.
      *
      * @return Collection<int, Company>
      */
@@ -215,14 +219,19 @@ new #[Title('People')] class extends Component
     {
         $this->reset('inviteProjectIds');
 
-        if ($this->inviteType !== UserType::Client->value) {
+        if ($this->inviteType === UserType::Admin->value) {
             $this->reset('inviteCompanyId');
         }
     }
 
+    /**
+     * A client's projects depend on their company; a subcontractor's choice of projects doesn't.
+     */
     public function updatedInviteCompanyId(): void
     {
-        $this->reset('inviteProjectIds');
+        if ($this->inviteType === UserType::Client->value) {
+            $this->reset('inviteProjectIds');
+        }
     }
 
     public function invite(InviteUser $inviteUser): void
@@ -365,7 +374,7 @@ new #[Title('People')] class extends Component
     <flux:input
         wire:model.live.debounce.300ms="search"
         icon="magnifying-glass"
-        :placeholder="$tab === 'invitations' ? __('Search by email…') : __('Search by name or email…')"
+        :placeholder="$tab === 'invitations' ? __('Search by email…') : ($tab === 'admin' ? __('Search by name or email…') : __('Search by name, email or company…'))"
         clearable
         class="max-w-sm"
     />
@@ -492,10 +501,27 @@ new #[Title('People')] class extends Component
                 <flux:error name="type" />
             </flux:field>
 
-            @if ($inviteType === App\Enums\UserType::Client->value)
+            @if ($inviteType !== App\Enums\UserType::Admin->value)
+                @php
+                    $invitesClient = $inviteType === App\Enums\UserType::Client->value;
+                @endphp
+
                 <flux:field>
-                    <flux:label>{{ __('Company') }}</flux:label>
-                    <flux:select wire:model.live="inviteCompanyId" variant="listbox" searchable :placeholder="__('Choose a company…')" :invalid="$errors->has('company')">
+                    <flux:label :badge="$invitesClient ? null : __('Optional')">{{ __('Company') }}</flux:label>
+
+                    @unless ($invitesClient)
+                        <flux:description>{{ __('The firm this subcontractor works through, if any. Only admins see it.') }}</flux:description>
+                    @endunless
+
+                    <flux:select
+                        wire:model.live="inviteCompanyId"
+                        variant="listbox"
+                        searchable
+                        :clearable="! $invitesClient"
+                        :placeholder="$invitesClient ? __('Choose a company…') : __('No company')"
+                        :invalid="$errors->has('company')"
+                        data-test="invite-company"
+                    >
                         @foreach ($this->companies as $company)
                             <flux:select.option :value="(string) $company->id" wire:key="invite-company-{{ $company->id }}">{{ $company->name }}</flux:select.option>
                         @endforeach
@@ -571,11 +597,27 @@ new #[Title('People')] class extends Component
                     <flux:error name="timezone" />
                 </flux:field>
 
-                @if ($this->editingUser->isClient())
+                @if (! $this->editingUser->isAdmin())
+                    @php
+                        $editsClient = $this->editingUser->isClient();
+                    @endphp
+
                     <flux:field>
-                        <flux:label>{{ __('Company') }}</flux:label>
-                        <flux:description>{{ __('Moving a client to another company removes them from the old company’s projects.') }}</flux:description>
-                        <flux:select wire:model="editCompanyId" variant="listbox" searchable :invalid="$errors->has('company_id')">
+                        <flux:label :badge="$editsClient ? null : __('Optional')">{{ __('Company') }}</flux:label>
+                        <flux:description>
+                            {{ $editsClient
+                                ? __('Moving a client to another company removes them from the old company’s projects.')
+                                : __('The firm this subcontractor works through, if any. Only admins see it; it doesn’t change their projects.') }}
+                        </flux:description>
+                        <flux:select
+                            wire:model="editCompanyId"
+                            variant="listbox"
+                            searchable
+                            :clearable="! $editsClient"
+                            :placeholder="$editsClient ? __('Choose a company…') : __('No company')"
+                            :invalid="$errors->has('company_id')"
+                            data-test="edit-company"
+                        >
                             @foreach ($this->companies as $company)
                                 <flux:select.option :value="(string) $company->id" wire:key="edit-company-{{ $company->id }}">
                                     {{ $company->name }}{{ $company->isArchived() ? ' ('.__('archived').')' : '' }}

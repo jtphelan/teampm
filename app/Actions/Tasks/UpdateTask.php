@@ -2,6 +2,7 @@
 
 namespace App\Actions\Tasks;
 
+use App\Actions\Activity\RecordActivity;
 use App\Actions\SanitizeHtml;
 use App\Actions\Tasks\Concerns\InteractsWithTaskFields;
 use App\Enums\TaskStatus;
@@ -48,6 +49,7 @@ class UpdateTask
     public function __construct(
         private SanitizeHtml $sanitizeHtml,
         private UnassignHiddenAssignees $unassignHiddenAssignees,
+        private RecordActivity $recordActivity,
     ) {}
 
     /**
@@ -97,7 +99,7 @@ class UpdateTask
             return [];
         }
 
-        DB::transaction(function () use ($task, $diff, $toList): void {
+        DB::transaction(function () use ($actor, $task, $diff, $toList): void {
             foreach ($diff as $field => $change) {
                 $task->setAttribute($field, $change['to']);
             }
@@ -118,6 +120,8 @@ class UpdateTask
             if (array_intersect(array_keys($diff), self::VISIBILITY_FIELDS) !== []) {
                 $this->unassignHiddenAssignees->fromTask($task);
             }
+
+            $this->recordActivity->taskChanged($actor, $task, $diff);
         });
 
         TaskUpdated::dispatch($task, $actor, $diff);

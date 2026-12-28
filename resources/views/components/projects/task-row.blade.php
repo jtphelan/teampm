@@ -24,9 +24,7 @@
 
 @php
     $isCompleted = $task->status === App\Enums\TaskStatus::Completed;
-    $isOverdue = ! $isCompleted
-        && $task->due_on !== null
-        && $task->due_on->toDateString() < now($viewer->timezone)->toDateString();
+    $isOverdue = $task->isOverdueFor($viewer);
     $canEdit = fn (string $field): bool => in_array($field, $actions, true);
     $editableCell = 'rounded-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 @endphp

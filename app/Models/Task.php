@@ -183,6 +183,16 @@ class Task extends Model
     }
 
     /**
+     * Whether the task is still open after its due date, judged by the viewer's own calendar day.
+     */
+    public function isOverdueFor(User $viewer): bool
+    {
+        return $this->status !== TaskStatus::Completed
+            && $this->due_on !== null
+            && $this->due_on->toDateString() < now($viewer->timezone)->toDateString();
+    }
+
+    /**
      * Limit the query to tasks the user may view: admins (who have no hidden flag) see every task,
      * everyone else sees tasks in their projects where neither the task nor its list is hidden from their user type.
      *

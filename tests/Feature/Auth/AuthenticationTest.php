@@ -51,6 +51,18 @@ class AuthenticationTest extends TestCase
         $this->assertGuest();
     }
 
+    public function test_passwordless_users_can_not_authenticate_with_any_password(): void
+    {
+        $user = User::factory()->passwordless()->create();
+
+        foreach (['password', 'a-guessed-password'] as $password) {
+            $this->post(route('login.store'), ['email' => $user->email, 'password' => $password])
+                ->assertSessionHasErrors('email');
+        }
+
+        $this->assertGuest();
+    }
+
     public function test_deactivated_users_can_not_authenticate_with_the_correct_password(): void
     {
         $user = User::factory()->deactivated()->create();

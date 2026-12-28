@@ -2,10 +2,12 @@
 
 namespace Database\Seeders;
 
+use App\Actions\Activity\RecordActivity;
 use App\Enums\Side;
 use App\Enums\TaskPriority;
 use App\Enums\TaskStatus;
 use App\Enums\UserType;
+use App\Models\Activity;
 use App\Models\Comment;
 use App\Models\Company;
 use App\Models\Project;
@@ -38,10 +40,10 @@ class DatabaseSeeder extends Seeder
 
         $company = Company::query()->firstOrCreate(['name' => 'Corwin and Sons']);
 
-        $admin = $this->user('admin@teampm.test', 'Avery Admin', UserType::Admin);
-        $client = $this->user('client@teampm.test', 'Casey Client', UserType::Client, $company);
-        $client2 = $this->user('client2@teampm.test', 'Jordan Client', UserType::Client, $company);
-        $sub = $this->user('sub@teampm.test', 'Sam Sub', UserType::Subcontractor);
+        $admin = $this->user('admin@teampm.test', 'Avery Admin', UserType::Admin, phones: ['+13125550100', '+13125550101']);
+        $client = $this->user('client@teampm.test', 'Casey Client', UserType::Client, $company, ['+16125550142', '+16125550143']);
+        $client2 = $this->user('client2@teampm.test', 'Jordan Client', UserType::Client, $company, ['+16125550150', null]);
+        $sub = $this->user('sub@teampm.test', 'Sam Sub', UserType::Subcontractor, phones: [null, '+14155550177']);
         $sub2 = $this->user('sub2@teampm.test', 'Riley Sub', UserType::Subcontractor);
 
         if ($company->projects()->exists()) {
@@ -186,9 +188,70 @@ class DatabaseSeeder extends Seeder
 
         $this->timeEntries($sub, [$wireframes, $staging, $brief]);
         $this->timeEntries($sub2, [$launchCopy]);
+
+        $this->activity([$website, $campaign], $admin);
+
+        $record = app(RecordActivity::class);
+        $this->dated($record->taskChanged(...), now()->subDays(6), $admin, $kickoff, ['status' => ['from' => TaskStatus::QualityAssurance, 'to' => TaskStatus::Completed]]);
+        $this->dated($record->taskChanged(...), now()->subDays(3), $sub, $wireframes, ['status' => ['from' => TaskStatus::NotStarted, 'to' => TaskStatus::InProgress]]);
+        $this->dated($record->taskChanged(...), now()->subDays(2)->addHours(2), $client, $wireframes, ['priority' => ['from' => TaskPriority::Medium, 'to' => TaskPriority::High]]);
+        $this->dated($record->taskChanged(...), now()->subHours(6), $sub, $staging, ['status' => ['from' => TaskStatus::NotStarted, 'to' => TaskStatus::InProgress]]);
+        $this->dated($record->taskChanged(...), now()->subHours(4), $admin, $launchCopy, ['status' => ['from' => TaskStatus::InProgress, 'to' => TaskStatus::QualityAssurance]]);
     }
 
-    private function user(string $email, string $name, UserType $type, ?Company $company = null): User
+    /**
+     * Record the demo data's history through RecordActivity (which decides who may see each activity): the lists and
+     * tasks two weeks ago, with their assignees, then every comment and time entry when it happened.
+     *
+     * @param  list<Project>  $projects
+     */
+    private function activity(array $projects, User $admin): void
+    {
+        $record = app(RecordActivity::class);
+        $start = now()->subDays(14);
+
+        foreach ($projects as $project) {
+            foreach ($project->taskLists()->orderBy('position')->get() as $list) {
+                $this->dated($record->taskListCreated(...), $start, $admin, $list);
+            }
+
+            foreach ($project->tasks()->with(['creator', 'assignees', 'comments.author', 'timeEntries.user'])->orderBy('id')->get() as $index => $task) {
+                $createdAt = $start->addHours($index + 1);
+                $this->dated($record->taskCreated(...), $createdAt, $task->creator, $task);
+
+                foreach ($task->assignees as $assignee) {
+                    $this->dated($record->taskAssigned(...), $createdAt->addMinutes(5), $admin, $task, $assignee);
+                }
+
+                foreach ($task->comments as $comment) {
+                    $this->dated($record->commentPosted(...), $comment->created_at, $comment, $task);
+                }
+
+                foreach ($task->timeEntries as $entry) {
+                    $this->dated($record->timeLogged(...), $entry->spent_on->setTime(17, 0)->min(now()), $entry, $entry->user);
+                }
+            }
+        }
+    }
+
+    /**
+     * Record an activity and date it.
+     *
+     * @param  callable  $recorder  a RecordActivity method
+     */
+    private function dated(callable $recorder, CarbonInterface $at, mixed ...$arguments): void
+    {
+        $before = Activity::query()->max('id') ?? 0;
+
+        $recorder(...$arguments);
+
+        Activity::query()->where('id', '>', $before)->update(['created_at' => $at]);
+    }
+
+    /**
+     * @param  array{0: string|null, 1: string|null}  $phones  the work and mobile numbers
+     */
+    private function user(string $email, string $name, UserType $type, ?Company $company = null, array $phones = [null, null]): User
     {
         $user = User::query()->firstOrNew(['email' => $email]);
 
@@ -197,6 +260,8 @@ class DatabaseSeeder extends Seeder
             'password' => Hash::make('password'),
             'type' => $type,
             'company_id' => $company?->id,
+            'work_phone' => $phones[0],
+            'mobile_phone' => $phones[1],
             'email_verified_at' => $user->email_verified_at ?? now(),
             'deactivated_at' => null,
         ])->save();

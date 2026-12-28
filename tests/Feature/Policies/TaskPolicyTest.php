@@ -133,10 +133,10 @@ class TaskPolicyTest extends TestCase
         $allowedFields = [
             'admin as creator' => [UserType::Admin, true, $fields],
             'admin' => [UserType::Admin, false, $fields],
-            'client as creator' => [UserType::Client, true, ['title', 'client_description']],
-            'client' => [UserType::Client, false, []],
-            'sub as creator' => [UserType::Subcontractor, true, ['status', 'title', 'subcontractor_description']],
-            'sub' => [UserType::Subcontractor, false, ['status']],
+            'client as creator' => [UserType::Client, true, ['title', 'client_description', 'priority', 'due_on', 'assignees', 'tags']],
+            'client' => [UserType::Client, false, ['priority', 'due_on', 'assignees', 'tags']],
+            'sub as creator' => [UserType::Subcontractor, true, ['status', 'title', 'subcontractor_description', 'assignees', 'tags']],
+            'sub' => [UserType::Subcontractor, false, ['status', 'assignees', 'tags']],
         ];
 
         $cases = [];
@@ -245,7 +245,7 @@ class TaskPolicyTest extends TestCase
     {
         $cases = [];
 
-        foreach (['assign', 'delete', 'manageTags', 'setHiddenFlags'] as $ability) {
+        foreach (['delete', 'setHiddenFlags'] as $ability) {
             $cases["{$ability}: admin"] = [$ability, UserType::Admin, 'allowed'];
             $cases["{$ability}: client member"] = [$ability, UserType::Client, 'forbidden'];
             $cases["{$ability}: sub member"] = [$ability, UserType::Subcontractor, 'forbidden'];
@@ -262,6 +262,53 @@ class TaskPolicyTest extends TestCase
         $task = Task::factory()->for(TaskList::factory()->for($project))->for($user, 'creator')->create();
 
         $this->assertSame($expected, $this->outcome($user, $ability, $task));
+    }
+
+    /**
+     * @return array<string, array{string, UserType}>
+     */
+    public static function abilitiesEveryMemberHas(): array
+    {
+        $cases = [];
+
+        foreach (['assign', 'manageTags'] as $ability) {
+            foreach (UserType::cases() as $type) {
+                $cases["{$ability}: {$type->value}"] = [$ability, $type];
+            }
+        }
+
+        return $cases;
+    }
+
+    #[DataProvider('abilitiesEveryMemberHas')]
+    public function test_every_member_may_assign_and_tag_a_task_someone_else_created(string $ability, UserType $type): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->userOfType($type, $project);
+        $task = Task::factory()->for(TaskList::factory()->for($project))->for(User::factory()->admin()->create(), 'creator')->create();
+
+        $this->assertSame('allowed', $this->outcome($user, $ability, $task));
+    }
+
+    /**
+     * @return array<string, array{string, UserType}>
+     */
+    public static function abilitiesOfMembersWhoCanBeHiddenFrom(): array
+    {
+        return array_filter(
+            self::abilitiesEveryMemberHas(),
+            fn (array $case): bool => $case[1] !== UserType::Admin,
+        );
+    }
+
+    #[DataProvider('abilitiesOfMembersWhoCanBeHiddenFrom')]
+    public function test_assigning_and_tagging_a_hidden_task_is_not_found(string $ability, UserType $type): void
+    {
+        $project = Project::factory()->create();
+        $user = $this->userOfType($type, $project);
+        $task = Task::factory()->for(TaskList::factory()->for($project))->create([$type->hiddenFlagColumn() => true]);
+
+        $this->assertSame('not found', $this->outcome($user, $ability, $task));
     }
 
     public function test_admin_only_abilities_are_not_found_for_hidden_tasks(): void

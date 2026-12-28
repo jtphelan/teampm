@@ -1,12 +1,10 @@
 <?php
 
-use App\Actions\Time\Duration;
 use App\Actions\Time\StopTimer;
 use App\Models\Task;
 use App\Models\TimeEntry;
 use App\Models\Timer;
 use App\Models\User;
-use Flux\Flux;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Gate;
 use Livewire\Attributes\Computed;
@@ -24,7 +22,8 @@ use Livewire\Component;
  * It holds no state: every render looks up the signed-in user's timer, so a persisted indicator never shows a timer
  * that isn't theirs. It re-syncs on timer-changed and when the browser tab becomes visible again; when the timer was
  * started or stopped in another tab meanwhile, it dispatches timer-changed so the flyout and the time page catch up.
- * Stopping dispatches timer-changed and time-logged {taskId}.
+ * Stopping dispatches timer-changed, time-logged {taskId} and timer-stopped {entryId}. The nested time.stopped-timer
+ * modal answers timer-stopped from either Stop button, here or in the task flyout, so the viewer can describe the work.
  */
 new class extends Component
 {
@@ -84,8 +83,7 @@ new class extends Component
 
         if ($entry !== null) {
             $this->dispatch('time-logged', taskId: $entry->task_id);
-
-            Flux::toast(variant: 'success', text: __('Logged :duration.', ['duration' => Duration::clock($entry->minutes)]));
+            $this->dispatch('timer-stopped', entryId: $entry->id);
         }
     }
 
@@ -146,5 +144,7 @@ new class extends Component
                 </div>
             </flux:tooltip>
         @endif
+
+        <livewire:time.stopped-timer wire:key="stopped-timer" />
     @endif
 </div>

@@ -2,6 +2,7 @@
     <flux:sidebar.profile
         :name="auth()->user()->name"
         :initials="auth()->user()->initials()"
+        :avatar="auth()->user()->avatarUrl()"
         icon:trailing="chevrons-up-down"
         data-test="sidebar-menu-button"
     />
@@ -11,11 +12,20 @@
             <flux:avatar
                 :name="auth()->user()->name"
                 :initials="auth()->user()->initials()"
+                :src="auth()->user()->avatarUrl()"
             />
             <div class="grid flex-1 text-start text-sm leading-tight">
                 <flux:heading class="truncate">{{ auth()->user()->name }}</flux:heading>
                 <flux:text class="truncate">{{ auth()->user()->email }}</flux:text>
             </div>
+        </div>
+        <flux:menu.separator />
+        <div class="px-1 py-1.5">
+            <flux:radio.group x-data variant="segmented" x-model="$flux.appearance" class="w-full" data-test="appearance-switcher">
+                <flux:radio value="light" icon="sun" :aria-label="__('Light')" />
+                <flux:radio value="dark" icon="moon" :aria-label="__('Dark')" />
+                <flux:radio value="system" icon="computer-desktop" :aria-label="__('System')" />
+            </flux:radio.group>
         </div>
         <flux:menu.separator />
         <flux:menu.radio.group>

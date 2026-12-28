@@ -2,6 +2,7 @@
 
 namespace App\Actions\Attachments;
 
+use App\Actions\Activity\RecordActivity;
 use App\Actions\Attachments\Concerns\DescribesStoredFiles;
 use App\Enums\AttachmentAudience;
 use App\Models\Attachment;
@@ -32,7 +33,7 @@ class StoreAttachment
      */
     public const int MAX_BYTES = 25 * 1024 * 1024;
 
-    public function __construct(private Filesystems $filesystems) {}
+    public function __construct(private Filesystems $filesystems, private RecordActivity $recordActivity) {}
 
     /**
      * Store a file on a task for the given audience, optionally as part of a comment (whose side it then takes).
@@ -85,7 +86,11 @@ class StoreAttachment
         DB::afterRollBack(fn () => $disk->delete($path));
 
         try {
-            $attachment->save();
+            DB::transaction(function () use ($attachment): void {
+                $attachment->save();
+
+                $this->recordActivity->fileUploaded($attachment);
+            });
         } catch (Throwable $exception) {
             $disk->delete($path);
 

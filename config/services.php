@@ -51,11 +51,13 @@ return [
     ],
 
     /*
-     * One-off Teamwork import (teamwork:fetch). The token authenticates with HTTP basic auth.
+     * One-off Teamwork import (teamwork:fetch). The token authenticates with HTTP basic auth. Everything fetched is
+     * staged under the path, which git ignores: it holds personal data and whatever secrets people pasted into comments.
      */
     'teamwork' => [
         'site' => env('TEAMWORK_SITE'),
         'token' => env('TEAMWORK_API_TOKEN'),
+        'path' => env('TEAMWORK_STAGING_PATH', storage_path('app/teamwork')),
     ],
 
     'slack' => [

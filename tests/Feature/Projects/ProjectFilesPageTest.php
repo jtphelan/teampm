@@ -139,6 +139,16 @@ class ProjectFilesPageTest extends TestCase
         $this->assertSame(0, Attachment::query()->count());
     }
 
+    public function test_a_pending_upload_can_be_removed_with_a_call_livewires_javascript_does_not_take_over(): void
+    {
+        Livewire::actingAs(User::factory()->admin()->create())->test('pages::projects.files', ['project' => Project::factory()->create()])
+            ->set('uploads', [UploadedFile::fake()->createWithContent('oops.txt', 'oops')])
+            ->assertDontSeeHtml('wire:click="removeUpload(')
+            ->assertSeeHtml('wire:click="removePendingUpload(0)"')
+            ->call('removePendingUpload', 0)
+            ->assertSet('uploads', []);
+    }
+
     /**
      * @return array<string, array{UserType}>
      */

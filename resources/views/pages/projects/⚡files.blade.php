@@ -140,7 +140,10 @@ new class extends Component
         $this->validate($this->uploadRules(), $this->uploadMessages());
     }
 
-    public function removeUpload(int $index): void
+    /**
+     * Never name this removeUpload: Livewire's $wire.removeUpload() takes that call over in the browser.
+     */
+    public function removePendingUpload(int $index): void
     {
         $upload = $this->uploads[$index] ?? null;
 
@@ -341,7 +344,7 @@ new class extends Component
                             wire:key="project-upload-{{ $index }}-{{ $upload->getFilename() }}"
                         >
                             <x-slot name="actions">
-                                <flux:file-item.remove wire:click="removeUpload({{ $index }})" :aria-label="__('Remove file: :name', ['name' => $upload->getClientOriginalName()])" />
+                                <flux:file-item.remove wire:click="removePendingUpload({{ $index }})" :aria-label="__('Remove file: :name', ['name' => $upload->getClientOriginalName()])" />
                             </x-slot>
                         </flux:file-item>
                     @endforeach

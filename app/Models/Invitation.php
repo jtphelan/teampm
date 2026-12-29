@@ -6,10 +6,13 @@ use App\Enums\UserType;
 use Database\Factories\InvitationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * @property int $id
@@ -72,5 +75,29 @@ class Invitation extends Model
     public function isExpired(): bool
     {
         return $this->expires_at->isPast();
+    }
+
+    /**
+     * Whether the link still works: not accepted, not expired, and the inviter's account is active.
+     */
+    public function isUsable(): bool
+    {
+        return ! $this->isAccepted() && ! $this->isExpired() && $this->invitedBy->isActive();
+    }
+
+    /**
+     * The invitations still waiting for this address, unless it already has an account.
+     *
+     * @param  Builder<Invitation>  $query
+     */
+    #[Scope]
+    protected function openFor(Builder $query, string $email): void
+    {
+        $email = Str::lower(trim($email));
+
+        $query->where('email', $email)
+            ->whereNull('accepted_at')
+            ->whereNotExists(User::query()->select('id')->where('email', $email))
+            ->latest('id');
     }
 }

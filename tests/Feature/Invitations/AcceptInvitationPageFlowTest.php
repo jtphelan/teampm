@@ -8,6 +8,7 @@ use App\Models\Invitation;
 use App\Models\Project;
 use App\Models\User;
 use App\Notifications\InvitationNotification;
+use App\Notifications\NewInvitationRequestedNotification;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
@@ -57,14 +58,41 @@ class AcceptInvitationPageFlowTest extends TestCase
         $this->assertFalse($invitation->fresh()?->isAccepted());
     }
 
-    public function test_an_expired_link_explains_itself_instead_of_showing_the_form(): void
+    public function test_an_expired_link_asks_the_inviter_to_resend_it_once_whichever_way_the_person_tries(): void
     {
-        $this->invitationWithToken('expired-token', Invitation::factory()->expired());
+        Notification::fake();
+        $invitation = $this->invitationWithToken('expired-token', Invitation::factory()->expired());
+        $message = 'This invitation has expired. We’ve sent a message to the admin to send you a new invite link.';
 
         $this->get(route('invitations.accept', 'expired-token'))
             ->assertOk()
-            ->assertSee(__('This invitation has expired. Ask the person who invited you to send a new one.'))
+            ->assertSee($message)
             ->assertDontSee(__('Create account'));
+        $this->get(route('invitations.accept', 'expired-token'))->assertSee($message);
+        $this->post(route('password.email'), ['email' => $invitation->email])->assertSessionHas('status', $message);
+
+        Notification::assertSentToTimes($invitation->invitedBy, NewInvitationRequestedNotification::class, 1);
+        Notification::assertCount(1);
+    }
+
+    public function test_an_invitation_that_expires_while_the_form_is_open_also_asks_the_inviter(): void
+    {
+        Notification::fake();
+        $invitation = $this->invitationWithToken('valid-token');
+
+        $page = Livewire::test('pages::invitations.accept', ['token' => 'valid-token'])
+            ->set('name', 'Casey Client')
+            ->set('password', 'a-secret-password')
+            ->set('password_confirmation', 'a-secret-password');
+        Notification::assertNothingSent();
+
+        $this->travel(8)->days();
+        $page->call('accept')
+            ->assertNoRedirect()
+            ->assertSee('This invitation has expired. We’ve sent a message to the admin to send you a new invite link.');
+
+        $this->assertGuest();
+        Notification::assertSentToTimes($invitation->invitedBy, NewInvitationRequestedNotification::class, 1);
     }
 
     public function test_an_accepted_link_points_to_the_login_page(): void

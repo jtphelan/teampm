@@ -1,6 +1,7 @@
 <?php
 
 use App\Actions\Admin\Invitations\AcceptInvitation;
+use App\Actions\Admin\Invitations\RequestNewInvitation;
 use App\Models\Invitation;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
@@ -12,12 +13,19 @@ use Livewire\Component;
 
 /*
  * Guest page. The invitation is looked up by the SHA-256 hash of the token in the link; the invitee sets their name
- * and password, and AcceptInvitation creates their verified account. A link that can't be used shows why instead.
+ * and password, and AcceptInvitation creates their verified account. A link that can't be used shows why instead, and
+ * when the invitation itself no longer works, an admin is asked to resend it (RequestNewInvitation).
  */
 new #[Layout('layouts::auth'), Title('Accept invitation')] class extends Component
 {
     #[Locked]
     public string $token;
+
+    /**
+     * What to tell the invitee once an admin was asked to resend their invitation.
+     */
+    #[Locked]
+    public ?string $newInvitationMessage = null;
 
     public string $name = '';
 
@@ -28,6 +36,7 @@ new #[Layout('layouts::auth'), Title('Accept invitation')] class extends Compone
     public function mount(string $token): void
     {
         $this->token = $token;
+        $this->requestNewInvitation();
     }
 
     #[Computed]
@@ -39,11 +48,13 @@ new #[Layout('layouts::auth'), Title('Accept invitation')] class extends Compone
     #[Computed]
     public function refusal(): ?string
     {
-        return app(AcceptInvitation::class)->refusal($this->invitation);
+        return $this->newInvitationMessage ?? app(AcceptInvitation::class)->refusal($this->invitation);
     }
 
     public function accept(AcceptInvitation $acceptInvitation): void
     {
+        $this->requestNewInvitation();
+
         try {
             $user = $acceptInvitation->handle($this->token, [
                 'name' => $this->name,
@@ -58,6 +69,16 @@ new #[Layout('layouts::auth'), Title('Accept invitation')] class extends Compone
         Session::regenerate();
 
         $this->redirectRoute('projects.index');
+    }
+
+    /**
+     * Ask an admin to resend the invitation if it no longer works, for example because it expired.
+     */
+    private function requestNewInvitation(): void
+    {
+        $email = $this->invitation?->email;
+
+        $this->newInvitationMessage = $email === null ? null : app(RequestNewInvitation::class)->handle($email);
     }
 };
 ?>

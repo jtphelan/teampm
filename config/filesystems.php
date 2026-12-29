@@ -1,5 +1,32 @@
 <?php
 
+/*
+ * Attachments and profile photos live on the private "attachments" disk, which ATTACHMENTS_DISK points at one of these
+ * two. Both also have a disk of their own, so attachments:copy-to-r2 can fill the bucket before the switch.
+ */
+$localAttachments = [
+    'driver' => 'local',
+    'root' => storage_path('app/private/attachments'),
+    'serve' => false,
+    'throw' => true,
+    'report' => false,
+];
+
+$r2Attachments = [
+    'driver' => 's3',
+    'key' => env('R2_ACCESS_KEY_ID'),
+    'secret' => env('R2_SECRET_ACCESS_KEY'),
+    'region' => 'auto',
+    'bucket' => env('R2_BUCKET'),
+    'endpoint' => env('R2_ENDPOINT'),
+    'use_path_style_endpoint' => true,
+    'request_checksum_calculation' => 'when_required',
+    'response_checksum_validation' => 'when_required',
+    'visibility' => 'private',
+    'throw' => true,
+    'report' => false,
+];
+
 return [
 
     /*
@@ -60,26 +87,11 @@ return [
             'report' => false,
         ],
 
-        'attachments' => env('ATTACHMENTS_DISK', 'local') === 'r2' ? [
-            'driver' => 's3',
-            'key' => env('R2_ACCESS_KEY_ID'),
-            'secret' => env('R2_SECRET_ACCESS_KEY'),
-            'region' => 'auto',
-            'bucket' => env('R2_BUCKET'),
-            'endpoint' => env('R2_ENDPOINT'),
-            'use_path_style_endpoint' => true,
-            'request_checksum_calculation' => 'when_required',
-            'response_checksum_validation' => 'when_required',
-            'visibility' => 'private',
-            'throw' => true,
-            'report' => false,
-        ] : [
-            'driver' => 'local',
-            'root' => storage_path('app/private/attachments'),
-            'serve' => false,
-            'throw' => true,
-            'report' => false,
-        ],
+        'attachments' => env('ATTACHMENTS_DISK', 'local') === 'r2' ? $r2Attachments : $localAttachments,
+
+        'attachments_local' => $localAttachments,
+
+        'attachments_r2' => $r2Attachments,
 
     ],
 

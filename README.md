@@ -369,7 +369,12 @@ The body can be JSON (no files) or multipart with up to 10 files of 25 MB each. 
 
 1. **R2 Object Storage → Create bucket** (for example `teampm-attachments`). Keep it **private**: don't enable public access or an `r2.dev` URL.
 2. **Manage R2 API Tokens → Create API token** with **Object Read & Write**, limited to that bucket.
-3. Copy the **Access Key ID**, **Secret Access Key** and the account's **S3 endpoint** (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`) into the `R2_*` variables, and set `ATTACHMENTS_DISK=r2`.
+3. Copy the **Access Key ID**, **Secret Access Key** and the account's **S3 endpoint** (`https://<ACCOUNT_ID>.r2.cloudflarestorage.com`) into the `R2_*` variables. Leave the bucket name off the endpoint, even though the dashboard shows it there. Buckets in a jurisdiction have their own endpoint, such as `https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com`.
+4. Test the bucket: `php artisan attachments:copy-to-r2 --check`. It stores a test file, opens it through a signed link, confirms it won't open without one, and deletes it.
+5. If the site already has files, copy them (and profile photos) across with `php artisan attachments:copy-to-r2`. It skips what is already there and leaves the local files alone.
+6. Set `ATTACHMENTS_DISK=r2`, then run step 5 once more to catch anything uploaded in between.
+
+Give each environment its own bucket and token. Deleting a file in TeamPM deletes it from the bucket, so a development copy must never share production's.
 
 No CORS rules are needed:
 - Uploads go through the app server.

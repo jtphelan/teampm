@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
+use App\Http\Controllers\PasswordResetLinkController;
 use App\Http\Responses\PasswordResetLinkRequestedResponse;
 use App\Models\User;
 use Illuminate\Auth\Middleware\RequirePassword;
@@ -15,6 +16,7 @@ use Illuminate\Support\Str;
 use Laravel\Fortify\Contracts\FailedPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Contracts\SuccessfulPasswordResetLinkRequestResponse;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\Http\Controllers\PasswordResetLinkController as FortifyPasswordResetLinkController;
 use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\Passkeys;
 use Livewire\Livewire;
@@ -23,10 +25,12 @@ class FortifyServiceProvider extends ServiceProvider
 {
     /**
      * Register any application services. A password reset link request gets the same response whether or not the
-     * address has an account.
+     * address has an account, except that someone whose invitation no longer works is told so
+     * (PasswordResetLinkController).
      */
     public function register(): void
     {
+        $this->app->bind(FortifyPasswordResetLinkController::class, PasswordResetLinkController::class);
         $this->app->singleton(SuccessfulPasswordResetLinkRequestResponse::class, PasswordResetLinkRequestedResponse::class);
         $this->app->singleton(FailedPasswordResetLinkRequestResponse::class, PasswordResetLinkRequestedResponse::class);
     }

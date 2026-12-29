@@ -14,7 +14,7 @@ Around that core sit task lists with list and board views, a task flyout, time t
 - PHP 8.4 and Laravel 13
 - Livewire 4 with single-file (⚡) components, Flux UI Pro 2 and Blaze
 - Tailwind CSS 4, built with Vite
-- Fortify for sign-in, password reset, two-factor auth and passkeys. Registration is off; people join by invitation.
+- Fortify for sign-in, password reset, two-factor auth and passkeys. Registration is off; people join by invitation. "Forgot password" also helps invited people without an account: a working invitation is emailed again with the same expiry (`EmailInvitationLink`); for an expired one the page says so and an admin is asked to resend it (`RequestNewInvitation`). Opening an expired invitation link does the same.
 - MySQL 8.4 (tests use in-memory SQLite) and a database queue
 - Postmark for outgoing and incoming email; Cloudflare R2 for attachments in production
 - PHPUnit 12, Larastan and Pint, plus Laravel Boost for docs search and database tools

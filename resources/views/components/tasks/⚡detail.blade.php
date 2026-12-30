@@ -579,7 +579,7 @@ new class extends Component
                         icon="link"
                         :tooltip="__('Copy link')"
                         :aria-label="__('Copy link')"
-                        x-on:click="navigator.clipboard?.writeText(@js($taskUrl)); $flux.toast({ text: @js(__('Link copied.')), duration: 2000 })"
+                        x-on:click="navigator.clipboard?.writeText({{ Js::from($taskUrl) }}); $flux.toast({ text: {{ Js::from(__('Link copied.')) }}, duration: 2000 })"
                     />
 
                     <flux:button
